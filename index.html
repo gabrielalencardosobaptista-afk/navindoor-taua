@@ -1,0 +1,2363 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NavIndoor 3D — Tauá Resort</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js & QRCode.js via CDN confiável -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            taua: {
+              terracotta: '#8C3B2B',
+              terracottaDark: '#6E2C1F',
+              forest: '#1E4D3B',
+              forestLight: '#2A664F',
+              amber: '#C88A2E',
+              sand: '#FAF6F0',
+              sandDark: '#EFE7DA',
+              route: '#10B981',
+              pcd: '#0284C7'
+            }
+          },
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'sans-serif'],
+            sans: ['Inter', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #FAF6F0;
+      font-family: 'Inter', sans-serif;
+      color: #1F2937;
+      user-select: none;
+    }
+
+    /* Ocultar scrollbar nos chips horizontais */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Animação do pino azul pulsante do usuário */
+    @keyframes pulseRing {
+      0% {
+        transform: scale(0.75);
+        opacity: 0.85;
+      }
+      70% {
+        transform: scale(2.1);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(2.1);
+        opacity: 0;
+      }
+    }
+
+    .user-pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    /* Animação da linha de rota tracejada */
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -36;
+      }
+    }
+
+    .route-animated-dash {
+      stroke-dasharray: 10 8;
+      animation: dashFlow 1.1s linear infinite;
+    }
+
+    /* Edifícios clicáveis no SVG */
+    .interactive-building {
+      cursor: pointer;
+      transition: filter 0.2s ease, transform 0.2s ease;
+    }
+    .interactive-building:hover {
+      filter: drop-shadow(0 8px 16px rgba(140, 59, 43, 0.28));
+    }
+
+    /* Bottom Sheet estilo Uber/99 */
+    #bottom-sheet {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    #bottom-sheet.collapsed {
+      transform: translateY(calc(100% - 76px));
+    }
+
+    /* Joystick virtual 3D */
+    #joystick-zone {
+      touch-action: none;
+    }
+
+    /* Cursor de arraste no mapa */
+    #map-viewport {
+      touch-action: none;
+      cursor: grab;
+    }
+    #map-viewport:active {
+      cursor: grabbing;
+    }
+  </style>
+</head>
+<body class="relative w-full h-[100dvh] overflow-hidden bg-taua-sand">
+
+  <!-- =========================================================
+       CAMADA 1: VIEWPORT PRINCIPAL (MAPA 2D MACRO/MICRO OU 3D)
+       ========================================================= -->
+  <main class="relative w-full h-full overflow-hidden">
+
+    <!-- CONTAINER DO MAPA 2D INTERATIVO (100% VIEWPORT) -->
+    <div id="map-2d-container" class="relative w-full h-full bg-[#EAE2D3] overflow-hidden">
+      <div id="map-viewport" class="w-full h-full flex items-center justify-center">
+        <!-- SVG DO MAPA MACRO DO TAUÁ RESORT -->
+        <svg id="resort-svg" viewBox="0 0 1000 720" class="w-full h-full max-w-none select-none" style="transform-origin: 0 0;">
+          <defs>
+            <!-- Padrão de grama suave -->
+            <pattern id="grassPattern" width="40" height="40" patternUnits="userSpaceOnUse">
+              <rect width="40" height="40" fill="#DFEAD8" />
+              <circle cx="10" cy="12" r="1.3" fill="#CFE0C5" />
+              <circle cx="30" cy="28" r="1.5" fill="#CFE0C5" />
+            </pattern>
+
+            <!-- Padrão de água piscina -->
+            <linearGradient id="poolWater" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#38BDF8" />
+              <stop offset="50%" stop-color="#0EA5E9" />
+              <stop offset="100%" stop-color="#0284C7" />
+            </linearGradient>
+
+            <!-- Gradiente piscina térmica -->
+            <linearGradient id="thermalWater" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#2DD4BF" />
+              <stop offset="100%" stop-color="#0D9488" />
+            </linearGradient>
+
+            <!-- Sombra arquitetônica -->
+            <filter id="buildingShadow" x="-12%" y="-12%" width="128%" height="128%">
+              <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#3B2A1E" flood-opacity="0.18" />
+            </filter>
+
+            <filter id="pinShadow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.3" />
+            </filter>
+          </defs>
+
+          <!-- Fundo Base Gramado do Complexo -->
+          <rect x="-200" y="-200" width="1400" height="1120" fill="url(#grassPattern)" />
+
+          <!-- Contorno do Terreno do Resort -->
+          <rect x="24" y="24" width="952" height="672" rx="32" fill="#E4EFE0" stroke="#C6D8BE" stroke-width="4" />
+
+          <!-- Lago Ornamental & Bosques -->
+          <path d="M 70 540 C 120 490, 220 500, 250 555 C 275 605, 200 660, 125 650 C 65 642, 40 575, 70 540 Z" fill="#BAE6FD" stroke="#7DD3FC" stroke-width="3" />
+          <text x="155" y="585" text-anchor="middle" font-size="11" font-weight="700" fill="#0369A1" opacity="0.85">Lago dos Cisnes</text>
+
+          <!-- Trilha Ecológica / Jardim -->
+          <ellipse cx="835" cy="575" rx="95" ry="62" fill="#D2E4C8" stroke="#B7D1A9" stroke-width="2" />
+          <text x="835" y="578" text-anchor="middle" font-size="11" font-weight="600" fill="#3F6212">Bosque &amp; Redário</text>
+
+          <!-- =================================================
+               MALHA DE ALAMEDAS PAVIMENTADAS (CAMINHOS EXTERNOS)
+               ================================================= -->
+          <g id="alamedas-layer" stroke-linecap="round" stroke-linejoin="round">
+            <!-- Borda escura da calçada -->
+            <g stroke="#D6C7B2" stroke-width="26" fill="none">
+              <!-- Eixo Recepção -> Praça Central -->
+              <path d="M 155 360 L 490 360" />
+              <!-- Eixo Vertical Oeste (Kids Club <-> Recepção <-> Piscina Térmica) -->
+              <path d="M 270 175 L 270 505" />
+              <!-- Eixo Central Vertical (Restaurante <-> Praça Central <-> Piscina Principal) -->
+              <path d="M 490 165 L 490 545" />
+              <!-- Eixo Leste (Bloco Araucárias <-> Alameda Leste <-> Bloco Palmeiras) -->
+              <path d="M 490 215 L 745 215 L 745 485 L 490 485" />
+              <!-- Ligação Spa -->
+              <path d="M 270 505 L 415 505" />
+            </g>
+
+            <!-- Piso claro das alamedas -->
+            <g stroke="#F7F1E7" stroke-width="20" fill="none">
+              <path d="M 155 360 L 490 360" />
+              <path d="M 270 175 L 270 505" />
+              <path d="M 490 165 L 490 545" />
+              <path d="M 490 215 L 745 215 L 745 485 L 490 485" />
+              <path d="M 270 505 L 415 505" />
+            </g>
+
+            <!-- Linha guia central sutil -->
+            <g stroke="#E2D5C1" stroke-width="2" stroke-dasharray="6 6" fill="none">
+              <path d="M 155 360 L 490 360" />
+              <path d="M 490 165 L 490 545" />
+              <path d="M 490 215 L 745 215 L 745 485 L 490 485" />
+            </g>
+          </g>
+
+          <!-- Rótulos das Alamedas -->
+          <text x="380" y="344" text-anchor="middle" font-size="10" font-weight="700" fill="#8C6D4F" letter-spacing="1">ALAMEDA CENTRAL</text>
+          <text x="625" y="200" text-anchor="middle" font-size="10" font-weight="700" fill="#8C6D4F" letter-spacing="1">ALAMEDA ARAUCÁRIAS</text>
+          <text x="625" y="505" text-anchor="middle" font-size="10" font-weight="700" fill="#8C6D4F" letter-spacing="1">ALAMEDA DAS PALMEIRAS</text>
+
+          <!-- =================================================
+               ÁREAS ABERTAS E ESTRUTURAS DO RESORT
+               ================================================= -->
+
+          <!-- 1. RECEPÇÃO PRINCIPAL (Oeste) -->
+          <g class="poi-area cursor-pointer" data-poi="recepcao" filter="url(#buildingShadow)">
+            <rect x="52" y="295" width="115" height="130" rx="18" fill="#8C3B2B" />
+            <rect x="60" y="303" width="99" height="114" rx="13" fill="#A34836" stroke="#FDE68A" stroke-width="1.5" />
+            <rect x="148" y="342" width="18" height="36" rx="4" fill="#FDE68A" />
+            <text x="109" y="352" text-anchor="middle" font-size="22">🏨</text>
+            <text x="109" y="375" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">Recepção</text>
+            <text x="109" y="390" text-anchor="middle" font-size="10" font-weight="600" fill="#FDE68A">Check-in &amp; Lobby</text>
+          </g>
+
+          <!-- 2. KIDS CLUB & JOTA CITY (Noroeste) -->
+          <g class="poi-area cursor-pointer" data-poi="kids-club" filter="url(#buildingShadow)">
+            <rect x="180" y="75" width="175" height="105" rx="20" fill="#D97706" />
+            <rect x="188" y="83" width="159" height="89" rx="15" fill="#F59E0B" />
+            <text x="267" y="122" text-anchor="middle" font-size="22">🎪</text>
+            <text x="267" y="143" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">Kids Club</text>
+            <text x="267" y="157" text-anchor="middle" font-size="10" font-weight="600" fill="#FEF3C7">Jota City &amp; Recreação</text>
+          </g>
+
+          <!-- 3. RESTAURANTE PRINCIPAL SABORES (Norte Central) -->
+          <g class="poi-area cursor-pointer" data-poi="restaurante" filter="url(#buildingShadow)">
+            <rect x="405" y="65" width="180" height="105" rx="20" fill="#1E4D3B" />
+            <rect x="413" y="73" width="164" height="89" rx="15" fill="#27634C" stroke="#A7F3D0" stroke-width="1.5" />
+            <text x="495" y="112" text-anchor="middle" font-size="22">🍽️</text>
+            <text x="495" y="133" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">Restaurante Sabores</text>
+            <text x="495" y="147" text-anchor="middle" font-size="10" font-weight="600" fill="#A7F3D0">Gastronomia &amp; Café</text>
+          </g>
+
+          <!-- 4. SPA & BEM-ESTAR (Sudoeste) -->
+          <g class="poi-area cursor-pointer" data-poi="spa" filter="url(#buildingShadow)">
+            <rect x="185" y="445" width="135" height="95" rx="18" fill="#5B4B8A" />
+            <rect x="192" y="452" width="121" height="81" rx="13" fill="#6D5BA3" />
+            <text x="252" y="487" text-anchor="middle" font-size="20">🧖‍♀️</text>
+            <text x="252" y="507" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">Spa &amp; Bem-Estar</text>
+            <text x="252" y="520" text-anchor="middle" font-size="10" font-weight="600" fill="#EDE9FE">Massagens &amp; Sauna</text>
+          </g>
+
+          <!-- 5. PISCINA TÉRMICA COBERTA (Sul-Oeste Central) -->
+          <g class="poi-area cursor-pointer" data-poi="piscina-termica" filter="url(#buildingShadow)">
+            <rect x="345" y="535" width="145" height="110" rx="20" fill="#0F766E" />
+            <rect x="357" y="547" width="121" height="86" rx="14" fill="url(#thermalWater)" stroke="#CCFBF1" stroke-width="2" />
+            <text x="417" y="584" text-anchor="middle" font-size="20">♨️</text>
+            <text x="417" y="604" text-anchor="middle" font-size="11.5" font-weight="800" fill="#FFFFFF">Piscina Térmica</text>
+            <text x="417" y="618" text-anchor="middle" font-size="9.5" font-weight="600" fill="#CCFBF1">Coberta • 36°C</text>
+          </g>
+
+          <!-- 6. PISCINA PRINCIPAL & DECK (Sul Central) -->
+          <g class="poi-area cursor-pointer" data-poi="piscina-principal" filter="url(#buildingShadow)">
+            <!-- Deck de madeira -->
+            <rect x="515" y="530" width="215" height="130" rx="24" fill="#C89D6C" stroke="#A47848" stroke-width="2" />
+            <!-- Espelho d'água -->
+            <rect x="533" y="546" width="179" height="98" rx="18" fill="url(#poolWater)" stroke="#E0F2FE" stroke-width="2.5" />
+            <!-- Espreguiçadeiras decorativas -->
+            <rect x="545" y="534" width="18" height="8" rx="2" fill="#FFFFFF" opacity="0.9" />
+            <rect x="572" y="534" width="18" height="8" rx="2" fill="#FFFFFF" opacity="0.9" />
+            <rect x="655" y="534" width="18" height="8" rx="2" fill="#FFFFFF" opacity="0.9" />
+            <rect x="682" y="534" width="18" height="8" rx="2" fill="#FFFFFF" opacity="0.9" />
+            <text x="622" y="588" text-anchor="middle" font-size="22">🏊‍♂️</text>
+            <text x="622" y="609" text-anchor="middle" font-size="12.5" font-weight="800" fill="#FFFFFF">Piscina Principal</text>
+            <text x="622" y="624" text-anchor="middle" font-size="10" font-weight="600" fill="#E0F2FE">Bar Molhado &amp; Deck</text>
+          </g>
+
+          <!-- =================================================
+               EDIFÍCIOS MULTI-ANDAR CLICÁVEIS (DRILL-DOWN MICRO)
+               ================================================= -->
+
+          <!-- BLOCO RESIDENCIAL ARAUCÁRIAS (Nordeste - 3 Andares) -->
+          <g id="building-araucarias" class="interactive-building" onclick="openBuildingModal('araucarias')" filter="url(#buildingShadow)">
+            <rect x="665" y="72" width="250" height="122" rx="20" fill="#7C2D12" />
+            <rect x="673" y="80" width="234" height="106" rx="15" fill="#9A3412" stroke="#FED7AA" stroke-width="2" />
+            <!-- Telhado / Detalhe arquitetônico -->
+            <rect x="688" y="90" width="204" height="24" rx="8" fill="#7C2D12" opacity="0.55" />
+            <text x="790" y="106" text-anchor="middle" font-size="10" font-weight="800" fill="#FED7AA" letter-spacing="0.8">3 PAVIMENTOS • TÉRREO AO 2º</text>
+            <text x="790" y="134" text-anchor="middle" font-size="15" font-weight="800" fill="#FFFFFF">🏢 Bloco Araucárias</text>
+            <rect x="718" y="148" width="144" height="24" rx="12" fill="#FFFFFF" />
+            <text x="790" y="164" text-anchor="middle" font-size="10.5" font-weight="800" fill="#8C3B2B">Toque para ver andares</text>
+          </g>
+
+          <!-- BLOCO RESIDENCIAL PALMEIRAS (Leste/Sudeste - 4 Andares) -->
+          <g id="building-palmeiras" class="interactive-building" onclick="openBuildingModal('palmeiras')" filter="url(#buildingShadow)">
+            <rect x="775" y="295" width="180" height="205" rx="22" fill="#8C3B2B" />
+            <rect x="783" y="303" width="164" height="189" rx="17" fill="#A64633" stroke="#FDE68A" stroke-width="2" />
+            <rect x="795" y="315" width="140" height="24" rx="8" fill="#6E2C1F" opacity="0.65" />
+            <text x="865" y="331" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FDE68A" letter-spacing="0.6">4 PAVIMENTOS • TÉRREO AO 3º</text>
+            <text x="865" y="378" text-anchor="middle" font-size="26">🌴</text>
+            <text x="865" y="405" text-anchor="middle" font-size="15" font-weight="800" fill="#FFFFFF">Bloco Palmeiras</text>
+            <text x="865" y="423" text-anchor="middle" font-size="11" font-weight="600" fill="#FDE68A">Suítes 101 a 304</text>
+            <rect x="797" y="444" width="136" height="26" rx="13" fill="#FFFFFF" />
+            <text x="865" y="461" text-anchor="middle" font-size="10.5" font-weight="800" fill="#8C3B2B">Ver planta &amp; andares</text>
+          </g>
+
+          <!-- Árvores / Palmeiras Decorativas -->
+          <g id="trees-layer" pointer-events="none">
+            <g transform="translate(215, 260)"><circle r="16" fill="#4D7C0F" opacity="0.85"/><circle r="10" fill="#65A30D"/></g>
+            <g transform="translate(365, 255)"><circle r="18" fill="#15803D" opacity="0.85"/><circle r="11" fill="#22C55E"/></g>
+            <g transform="translate(595, 290)"><circle r="17" fill="#4D7C0F" opacity="0.85"/><circle r="10" fill="#84CC16"/></g>
+            <g transform="translate(615, 415)"><circle r="19" fill="#15803D" opacity="0.85"/><circle r="12" fill="#22C55E"/></g>
+            <g transform="translate(385, 425)"><circle r="15" fill="#4D7C0F" opacity="0.85"/><circle r="9" fill="#65A30D"/></g>
+            <g transform="translate(565, 130)"><circle r="14" fill="#15803D" opacity="0.85"/><circle r="8" fill="#22C55E"/></g>
+          </g>
+
+          <!-- =================================================
+               CAMADA DINÂMICA DA ROTA 2D
+               ================================================= -->
+          <g id="route-layer"></g>
+
+          <!-- =================================================
+               MARCADOR DO DESTINO (BANDEIRA)
+               ================================================= -->
+          <g id="dest-marker" style="display: none;" filter="url(#pinShadow)">
+            <circle cx="0" cy="0" r="14" fill="#8C3B2B" stroke="#FFFFFF" stroke-width="3" />
+            <text x="0" y="5" text-anchor="middle" font-size="13">🏁</text>
+          </g>
+
+          <!-- =================================================
+               MARCADOR DO USUÁRIO ("VOCÊ ESTÁ AQUI")
+               ================================================= -->
+          <g id="user-marker" transform="translate(155, 360)" filter="url(#pinShadow)">
+            <circle class="user-pulse-ring" cx="0" cy="0" r="16" fill="#0284C7" />
+            <circle cx="0" cy="0" r="11" fill="#0284C7" stroke="#FFFFFF" stroke-width="3.5" />
+            <circle cx="0" cy="0" r="4" fill="#FFFFFF" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- CONTROLES DE ZOOM & CENTRALIZAR (CANTO DIREITO) -->
+      <div class="fixed right-3.5 top-44 sm:top-40 z-20 flex flex-col gap-2">
+        <button onclick="zoomMap(1.25)" title="Aproximar Zoom" class="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur shadow-md border border-stone-200/80 flex items-center justify-center text-lg font-bold text-stone-700 hover:bg-stone-50 active:scale-95 transition">
+          +
+        </button>
+        <button onclick="zoomMap(0.8)" title="Afastar Zoom (Ver Resort Inteiro)" class="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur shadow-md border border-stone-200/80 flex items-center justify-center text-lg font-bold text-stone-700 hover:bg-stone-50 active:scale-95 transition">
+          −
+        </button>
+        <button onclick="fitWholeResort()" title="Ver Resort Inteiro" class="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur shadow-md border border-stone-200/80 flex items-center justify-center text-base font-bold text-stone-700 hover:bg-stone-50 active:scale-95 transition">
+          🗺️
+        </button>
+        <button onclick="centerOnUser(true)" title="Onde Estou" class="w-11 h-11 rounded-2xl bg-taua-forest text-white shadow-md flex items-center justify-center text-base hover:bg-taua-forestLight active:scale-95 transition">
+          🎯
+        </button>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         CONTAINER DO MODO EXPLORAÇÃO 3D (THREE.JS)
+         ========================================================= -->
+    <div id="view-3d-container" class="hidden relative w-full h-full bg-sky-200 overflow-hidden">
+      <div id="three-canvas-wrap" class="w-full h-full"></div>
+
+      <!-- Labels flutuantes 3D projetadas em 2D -->
+      <div id="labels-3d-layer" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
+
+      <!-- Minimapa Radar 3D (Canto Superior Direito abaixo da busca) -->
+      <div class="absolute right-3.5 top-44 sm:top-40 z-20 bg-white/90 backdrop-blur-md p-2 rounded-2xl shadow-lg border border-stone-200/80">
+        <canvas id="minimap-3d" width="110" height="84" class="rounded-xl block bg-[#DFEAD8]"></canvas>
+        <div class="text-[10px] font-bold text-center text-stone-600 mt-1">Radar 3D</div>
+      </div>
+
+      <!-- Controles 3D (Câmera 1ª/3ª Pessoa + Joystick Mobile) -->
+      <div class="absolute left-3.5 top-44 sm:top-40 z-20 flex flex-col gap-2">
+        <button id="btn-toggle-pov" onclick="toggleCameraPOV()" class="px-3.5 py-2.5 rounded-2xl bg-white/95 backdrop-blur shadow-md border border-stone-200 text-xs font-bold text-stone-800 flex items-center gap-1.5 hover:bg-stone-50 active:scale-95 transition">
+          <span>👁️</span> <span id="pov-label">3ª Pessoa</span>
+        </button>
+        <div class="hidden md:block bg-black/55 backdrop-blur-sm text-white text-[11px] px-3 py-2 rounded-xl leading-snug max-w-[175px]">
+          <strong>WASD / Setas:</strong> Andar<br/>
+          <strong>Arrastar:</strong> Girar câmera<br/>
+          <strong>Clique:</strong> Selecionar prédio
+        </div>
+      </div>
+
+      <!-- Joystick Analógico Touch (Mobile / Tablet) -->
+      <div id="joystick-zone" class="md:hidden fixed left-5 bottom-28 z-20 w-28 h-28 rounded-full bg-white/35 backdrop-blur-md border-2 border-white/70 shadow-lg flex items-center justify-center">
+        <div id="joystick-knob" class="w-12 h-12 rounded-full bg-taua-terracotta/90 border-2 border-white shadow-md pointer-events-none transition-transform duration-75"></div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         BARRA SUPERIOR FLUTUANTE (ANCORAGEM + BUSCA + CHIPS + MODOS)
+         ========================================================= -->
+    <header class="fixed top-0 left-0 right-0 z-30 pointer-events-none px-3 pt-3 sm:px-5 sm:pt-4">
+      <div class="max-w-2xl mx-auto flex flex-col gap-2">
+
+        <!-- Linha 1: Pílula "Você está aqui" + Botão QR Codes -->
+        <div class="flex items-center justify-between gap-2 pointer-events-auto">
+          <div class="flex items-center gap-2 bg-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-sm border border-stone-200/80 max-w-[75%]">
+            <span class="w-2.5 h-2.5 rounded-full bg-sky-500 animate-pulse shrink-0"></span>
+            <span class="text-xs text-stone-500 font-medium truncate">
+              Você está aqui: <strong id="current-anchor-label" class="text-taua-forest font-bold">Recepção Principal</strong>
+            </span>
+          </div>
+
+          <button onclick="openQRModal()" class="pointer-events-auto shrink-0 bg-white/95 backdrop-blur-md hover:bg-stone-50 text-taua-terracotta font-bold text-xs px-3.5 py-1.5 rounded-full shadow-sm border border-stone-200/80 flex items-center gap-1.5 active:scale-95 transition">
+            <span>📱</span> <span>QR Codes</span>
+          </button>
+        </div>
+
+        <!-- Linha 2: Caixa de Busca Inteligente + Toggles PcD e Voz -->
+        <div class="relative pointer-events-auto">
+          <div class="flex items-center bg-white rounded-2xl shadow-lg border border-stone-200/90 px-3.5 py-2.5 gap-2">
+            <span class="text-taua-terracotta text-lg">🔍</span>
+            <input
+              id="search-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Para onde vamos? Ex: Ap 304, Piscina, Restaurante..."
+              class="w-full bg-transparent text-sm font-medium text-stone-800 placeholder-stone-400 focus:outline-none"
+            />
+            <button id="btn-clear-search" onclick="clearSearch()" class="hidden text-stone-400 hover:text-stone-600 text-sm font-bold px-1">✕</button>
+
+            <!-- Toggle Modo PcD -->
+            <button
+              id="btn-pcd"
+              onclick="togglePCD()"
+              title="Rota Acessível PcD (Prioriza rampas e elevadores)"
+              class="shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-stone-100 text-stone-600 border-stone-200"
+            >
+              <span>♿</span><span class="hidden sm:inline">PcD</span>
+            </button>
+
+            <!-- Toggle Voz -->
+            <button
+              id="btn-voice"
+              onclick="toggleVoice()"
+              title="Instruções por Voz em Português"
+              class="shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-stone-100 text-stone-600 border-stone-200"
+            >
+              <span id="voice-icon">🔇</span>
+            </button>
+          </div>
+
+          <!-- Dropdown de Resultados da Busca -->
+          <div id="search-results" class="hidden absolute left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-2xl border border-stone-200 max-h-64 overflow-y-auto z-40 divide-y divide-stone-100"></div>
+        </div>
+
+        <!-- Linha 3: Chips Rápidos + Botão Alternar 2D / 3D -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+          <button
+            id="btn-toggle-3d"
+            onclick="toggle3DMode()"
+            class="shrink-0 bg-taua-terracotta hover:bg-taua-terracottaDark text-white font-display font-bold text-xs px-3.5 py-2 rounded-full shadow-md flex items-center gap-1.5 active:scale-95 transition"
+          >
+            <span id="toggle-3d-icon">🧭</span>
+            <span id="toggle-3d-text">Explorar em 3D</span>
+          </button>
+
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            <button onclick="quickFilter('piscina')" class="shrink-0 bg-white/95 backdrop-blur hover:bg-stone-50 text-stone-700 font-semibold text-xs px-3 py-1.5 rounded-full shadow-sm border border-stone-200/80">🏊‍♂️ Piscinas</button>
+            <button onclick="quickSelectDest('restaurante')" class="shrink-0 bg-white/95 backdrop-blur hover:bg-stone-50 text-stone-700 font-semibold text-xs px-3 py-1.5 rounded-full shadow-sm border border-stone-200/80">🍽️ Restaurante</button>
+            <button onclick="quickFilter('ap-')" class="shrink-0 bg-white/95 backdrop-blur hover:bg-stone-50 text-stone-700 font-semibold text-xs px-3 py-1.5 rounded-full shadow-sm border border-stone-200/80">🛏️ Apartamentos</button>
+            <button onclick="quickSelectDest('kids-club')" class="shrink-0 bg-white/95 backdrop-blur hover:bg-stone-50 text-stone-700 font-semibold text-xs px-3 py-1.5 rounded-full shadow-sm border border-stone-200/80">🎪 Kids Club</button>
+            <button onclick="quickSelectDest('spa')" class="shrink-0 bg-white/95 backdrop-blur hover:bg-stone-50 text-stone-700 font-semibold text-xs px-3 py-1.5 rounded-full shadow-sm border border-stone-200/80">🧖‍♀️ Spa</button>
+          </div>
+        </div>
+
+      </div>
+    </header>
+
+    <!-- =========================================================
+         BOTTOM SHEET ESTILO UBER / 99 (PERSISTENTE, NUNCA COBRE O MAPA)
+         ========================================================= -->
+    <section id="bottom-sheet" class="fixed bottom-0 left-0 right-0 z-30 mx-auto max-w-2xl bg-white rounded-t-3xl shadow-[0_-10px_30px_rgba(0,0,0,0.12)] border-t border-stone-200/90 px-4 pt-2.5 pb-5">
+      <!-- Alça superior para recolher/expandir -->
+      <div onclick="toggleBottomSheet()" class="w-full flex flex-col items-center cursor-pointer pb-2">
+        <div class="w-11 h-1.5 rounded-full bg-stone-300"></div>
+      </div>
+
+      <!-- ESTADO A: NENHUMA ROTA ATIVA (EXPLORAÇÃO LIVRE) -->
+      <div id="sheet-idle" class="flex items-center justify-between gap-3">
+        <div>
+          <span class="inline-block text-[11px] font-bold uppercase tracking-wider text-taua-amber">Tauá Resort • Mapa Interativo</span>
+          <h2 class="font-display font-bold text-base text-stone-900 leading-tight">Escolha um destino ou toque em um bloco</h2>
+          <p class="text-xs text-stone-500 mt-0.5">Toque nos blocos residenciais para abrir os andares internos.</p>
+        </div>
+        <button onclick="openBuildingModal('palmeiras')" class="shrink-0 bg-taua-sand hover:bg-taua-sandDark text-taua-terracotta font-bold text-xs px-3.5 py-2.5 rounded-2xl border border-taua-terracotta/20 transition">
+          🌴 Ver Blocos
+        </button>
+      </div>
+
+      <!-- ESTADO B: ROTA ATIVA EM ANDAMENTO -->
+      <div id="sheet-navigating" class="hidden">
+        <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-stone-100">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="route-mode-badge" class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Rota Padrão</span>
+              <span id="route-summary-meta" class="text-xs font-semibold text-stone-500">120m • ~2 min</span>
+            </div>
+            <h2 id="route-dest-title" class="font-display font-extrabold text-base sm:text-lg text-stone-900 truncate mt-0.5">Destino</h2>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="toggleBottomSheet()" id="btn-minimize-sheet" class="px-2.5 py-1.5 rounded-xl bg-stone-100 text-stone-600 text-xs font-bold hover:bg-stone-200">
+              Recolher
+            </button>
+            <button onclick="cancelRoute()" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100">
+              Encerrar
+            </button>
+          </div>
+        </div>
+
+        <!-- Instrução Turn-by-Turn Atual -->
+        <div class="mt-2.5 bg-taua-sand rounded-2xl p-3 flex items-center gap-3 border border-stone-200/70">
+          <div id="step-icon" class="w-10 h-10 rounded-xl bg-taua-forest text-white flex items-center justify-center text-lg font-bold shrink-0">
+            ⬆️
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[11px] font-bold text-stone-400 uppercase" id="step-counter">Passo 1 de 3</div>
+            <p id="step-instruction" class="text-sm font-bold text-stone-800 leading-snug">Siga pela Alameda Central...</p>
+          </div>
+        </div>
+
+        <!-- Controles da Simulação -->
+        <div class="mt-3 flex items-center gap-2">
+          <button id="btn-sim-play" onclick="toggleSimulation()" class="flex-1 bg-taua-forest hover:bg-taua-forestLight text-white font-display font-bold text-sm py-3 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 active:scale-[0.99] transition">
+            <span id="sim-play-icon">▶</span>
+            <span id="sim-play-text">Simular Caminhada</span>
+          </button>
+
+          <button id="btn-view-floorplan-inline" onclick="openDestinationBuildingFloorplan()" class="hidden shrink-0 bg-taua-amber/15 hover:bg-taua-amber/25 text-taua-terracotta font-bold text-xs py-3 px-3.5 rounded-2xl border border-taua-amber/30 transition">
+            🏢 Ver Andar
+          </button>
+        </div>
+      </div>
+
+      <!-- ESTADO C: CHEGADA CONCLUÍDA DENTRO DO BOTTOM SHEET (MAPA CONTINUA 100% VISÍVEL!) -->
+      <div id="sheet-arrived" class="hidden">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+              🎉 Você chegou ao seu destino!
+            </span>
+            <h2 id="arrived-dest-name" class="font-display font-extrabold text-base sm:text-lg text-stone-900 mt-1">Apartamento 304</h2>
+            <p class="text-xs text-stone-500">O trajeto permanece visível no mapa acima para sua conferência.</p>
+          </div>
+          <button onclick="toggleBottomSheet()" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-stone-100 text-stone-600 text-xs font-bold">
+            Minimizar
+          </button>
+        </div>
+
+        <!-- Avaliação compacta de 1 a 5 estrelas -->
+        <div class="mt-3 pt-2.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1" id="rating-stars">
+            <span class="text-xs font-semibold text-stone-600 mr-1">Avalie a rota:</span>
+            <button onclick="rateRoute(1)" class="star-btn text-xl text-stone-300 hover:scale-110 transition">★</button>
+            <button onclick="rateRoute(2)" class="star-btn text-xl text-stone-300 hover:scale-110 transition">★</button>
+            <button onclick="rateRoute(3)" class="star-btn text-xl text-stone-300 hover:scale-110 transition">★</button>
+            <button onclick="rateRoute(4)" class="star-btn text-xl text-stone-300 hover:scale-110 transition">★</button>
+            <button onclick="rateRoute(5)" class="star-btn text-xl text-stone-300 hover:scale-110 transition">★</button>
+          </div>
+
+          <button onclick="cancelRoute()" class="bg-taua-terracotta hover:bg-taua-terracottaDark text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm transition">
+            Novo Destino
+          </button>
+        </div>
+        <p id="rating-thanks" class="hidden text-xs font-bold text-taua-forest mt-1.5">Obrigado pelo feedback! Sua avaliação ajuda a aprimorar o Tauá Resort.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =========================================================
+       MODAL DRILL-DOWN MICRO: PLANTA INTERNA DO PRÉDIO & ANDARES
+       (SÓ APARECE QUANDO O USUÁRIO CLICA EM UM PRÉDIO MULTI-ANDAR)
+       ========================================================= -->
+  <div id="building-modal" class="hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <!-- Cabeçalho do Prédio -->
+      <div class="bg-taua-terracotta text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-200">Planta Interna do Edifício</span>
+          <h3 id="modal-building-title" class="font-display font-extrabold text-lg">Bloco Residencial Palmeiras</h3>
+        </div>
+        <button onclick="closeBuildingModal()" class="bg-white/15 hover:bg-white/25 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
+          ← Mapa Geral
+        </button>
+      </div>
+
+      <!-- Seletor Contextual de Pavimentos (Regra RF-03: só existe aqui dentro!) -->
+      <div class="bg-taua-sand px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2 overflow-x-auto">
+        <span class="text-xs font-bold text-stone-500 shrink-0">Pavimento:</span>
+        <div id="floor-selector-tabs" class="flex items-center gap-1.5"></div>
+      </div>
+
+      <!-- Planta Baixa SVG do Andar Selecionado -->
+      <div class="p-4 bg-[#F5EFE6] flex-1 overflow-y-auto flex flex-col items-center">
+        <div class="w-full bg-white rounded-2xl p-3 shadow-inner border border-stone-200">
+          <svg id="floorplan-svg" viewBox="0 0 520 270" class="w-full h-auto"></svg>
+        </div>
+        <p class="text-xs text-stone-500 mt-2.5 text-center">
+          Toque em qualquer <strong>Apartamento</strong> ou <strong>Hall</strong> na planta para traçar a rota completa até a porta.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL GERADOR DE QR CODES REAIS PARA TESTE NO CELULAR
+       ========================================================= -->
+  <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div class="bg-taua-forest text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-200">Sinalização Física Zero-Atrito</span>
+          <h3 class="font-display font-extrabold text-lg">QR Codes de Ancoragem</h3>
+        </div>
+        <button onclick="closeQRModal()" class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center font-bold">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <p class="text-xs text-stone-600 leading-relaxed">
+          Aponte a câmera nativa do seu celular para qualquer QR Code abaixo. O sistema abrirá diretamente ancorado naquele ponto exato do resort:
+        </p>
+
+        <!-- Base URL configurável -->
+        <div class="bg-taua-sand p-3 rounded-2xl border border-stone-200">
+          <label class="block text-[11px] font-bold text-stone-500 uppercase mb-1">URL Base da Aplicação (editável):</label>
+          <div class="flex gap-2">
+            <input id="qr-base-url" type="text" class="flex-1 bg-white text-xs font-medium px-3 py-2 rounded-xl border border-stone-300 text-stone-700" />
+            <button onclick="renderAllQRCodes()" class="bg-taua-terracotta text-white text-xs font-bold px-3 py-2 rounded-xl">Atualizar</button>
+          </div>
+        </div>
+
+        <!-- Grid de QR Codes -->
+        <div id="qr-grid" class="grid grid-cols-2 gap-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Feedback Rápido (Substitui alert()) -->
+  <div id="toast-box" class="pointer-events-none fixed top-36 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-opacity duration-300">
+    <div id="toast-msg" class="bg-stone-900/90 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg"></div>
+  </div>
+
+  <!-- =========================================================
+       LÓGICA COMPLETA: GRAFO, DIJKSTRA, MAPA 2D, PLANTA MICRO E THREE.JS
+       ========================================================= -->
+  <script>
+    /* ===========================================================
+       1. BASE DE DADOS ESPACIAL DO TAUÁ RESORT (MACRO + MICRO)
+       =========================================================== */
+    const RESORT_POIS = {
+      'recepcao': {
+        id: 'recepcao',
+        name: 'Recepção Principal',
+        category: 'Serviços',
+        icon: '🏨',
+        desc: 'Check-in, Concierge e Lobby Central',
+        nodeId: 'n_recepcao',
+        macroX: 155,
+        macroY: 360,
+        world3D: { x: -34, z: 0 }
+      },
+      'kids-club': {
+        id: 'kids-club',
+        name: 'Kids Club & Jota City',
+        category: 'Lazer',
+        icon: '🎪',
+        desc: 'Recreação infantil e cidade temática',
+        nodeId: 'n_kids',
+        macroX: 270,
+        macroY: 175,
+        world3D: { x: -23, z: -18 }
+      },
+      'restaurante': {
+        id: 'restaurante',
+        name: 'Restaurante Sabores',
+        category: 'Gastronomia',
+        icon: '🍽️',
+        desc: 'Café da manhã, almoço e jantar',
+        nodeId: 'n_restaurante',
+        macroX: 490,
+        macroY: 165,
+        world3D: { x: -1, z: -19 }
+      },
+      'spa': {
+        id: 'spa',
+        name: 'Spa & Bem-Estar',
+        category: 'Bem-Estar',
+        icon: '🧖‍♀️',
+        desc: 'Massagens relaxantes, ofurô e sauna',
+        nodeId: 'n_spa',
+        macroX: 320,
+        macroY: 505,
+        world3D: { x: -18, z: 14 }
+      },
+      'piscina-termica': {
+        id: 'piscina-termica',
+        name: 'Piscina Térmica Coberta',
+        category: 'Piscinas',
+        icon: '♨️',
+        desc: 'Água aquecida a 36°C com hidromassagem',
+        nodeId: 'n_piscina_termica',
+        macroX: 415,
+        macroY: 535,
+        world3D: { x: -8, z: 17 }
+      },
+      'piscina-principal': {
+        id: 'piscina-principal',
+        name: 'Piscina Principal & Deck',
+        category: 'Piscinas',
+        icon: '🏊‍♂️',
+        desc: 'Complexo aquático, bar molhado e solário',
+        nodeId: 'n_piscina_principal',
+        macroX: 620,
+        macroY: 530,
+        world3D: { x: 12, z: 17 }
+      },
+      'bloco-palmeiras-t': {
+        id: 'bloco-palmeiras-t',
+        name: 'Hall Bloco Palmeiras (Térreo)',
+        category: 'Hospedagem',
+        icon: '🌴',
+        desc: 'Acesso aos apartamentos 101 a 304',
+        building: 'palmeiras',
+        floor: 0,
+        nodeId: 'n_palm_hall_0',
+        macroX: 775,
+        macroY: 420,
+        world3D: { x: 27, z: 6 }
+      },
+      'ap-101': {
+        id: 'ap-101',
+        name: 'Apartamento 101 (Bloco Palmeiras · 1º Andar)',
+        shortName: 'Ap. 101 · Palmeiras',
+        category: 'Apartamentos',
+        icon: '🛏️',
+        desc: 'Suíte Família • 1º Andar • Ala Norte',
+        building: 'palmeiras',
+        floor: 1,
+        nodeId: 'n_palm_ap101',
+        macroX: 865,
+        macroY: 360,
+        world3D: { x: 34, z: 2 }
+      },
+      'ap-204': {
+        id: 'ap-204',
+        name: 'Apartamento 204 (Bloco Palmeiras · 2º Andar)',
+        shortName: 'Ap. 204 · Palmeiras',
+        category: 'Apartamentos',
+        icon: '🛏️',
+        desc: 'Suíte Master • 2º Andar • Vista Piscina',
+        building: 'palmeiras',
+        floor: 2,
+        nodeId: 'n_palm_ap204',
+        macroX: 865,
+        macroY: 410,
+        world3D: { x: 34, z: 8 }
+      },
+      'ap-304': {
+        id: 'ap-304',
+        name: 'Apartamento 304 (Bloco Palmeiras · 3º Andar)',
+        shortName: 'Ap. 304 · Palmeiras',
+        category: 'Apartamentos',
+        icon: '🛏️',
+        desc: 'Suíte Panorâmica • 3º Andar • Ala Sul',
+        building: 'palmeiras',
+        floor: 3,
+        nodeId: 'n_palm_ap304',
+        macroX: 865,
+        macroY: 445,
+        world3D: { x: 34, z: 11 }
+      },
+      'bloco-araucarias-t': {
+        id: 'bloco-araucarias-t',
+        name: 'Hall Bloco Araucárias (Térreo)',
+        category: 'Hospedagem',
+        icon: '🏢',
+        desc: 'Acesso aos apartamentos 401 a 405',
+        building: 'araucarias',
+        floor: 0,
+        nodeId: 'n_arau_hall_0',
+        macroX: 745,
+        macroY: 194,
+        world3D: { x: 24, z: -16 }
+      },
+      'ap-405': {
+        id: 'ap-405',
+        name: 'Apartamento 405 (Bloco Araucárias · 2º Andar)',
+        shortName: 'Ap. 405 · Araucárias',
+        category: 'Apartamentos',
+        icon: '🛏️',
+        desc: 'Suíte Jardim • 2º Andar • Ala Leste',
+        building: 'araucarias',
+        floor: 2,
+        nodeId: 'n_arau_ap405',
+        macroX: 820,
+        macroY: 135,
+        world3D: { x: 30, z: -22 }
+      }
+    };
+
+    /* ===========================================================
+       2. GRAFO DE NAVEGAÇÃO PONTA A PONTA (EXTERNO + MULTI-ANDAR)
+       =========================================================== */
+    const GRAPH_NODES = {
+      // Malha Externa (Alamedas)
+      'n_recepcao': { x: 155, y: 360, floor: 0, label: 'Recepção Principal', area: 'Alameda Central' },
+      'n_cruz_oeste': { x: 270, y: 360, floor: 0, label: 'Cruzamento Oeste', area: 'Alameda Central' },
+      'n_kids': { x: 270, y: 175, floor: 0, label: 'Entrada Kids Club', area: 'Alameda Norte' },
+      'n_cruz_sudoeste': { x: 270, y: 505, floor: 0, label: 'Alameda Bem-Estar', area: 'Alameda Sul' },
+      'n_spa': { x: 320, y: 505, floor: 0, label: 'Entrada Spa & Bem-Estar', area: 'Alameda Sul' },
+      'n_piscina_termica': { x: 415, y: 535, floor: 0, label: 'Entrada Piscina Térmica', area: 'Deck Térmico' },
+      'n_praca_central': { x: 490, y: 360, floor: 0, label: 'Praça Central', area: 'Alameda Central' },
+      'n_cruz_norte': { x: 490, y: 215, floor: 0, label: 'Alameda Norte', area: 'Alameda Norte' },
+      'n_restaurante': { x: 490, y: 165, floor: 0, label: 'Entrada Restaurante Sabores', area: 'Alameda Norte' },
+      'n_cruz_sul': { x: 490, y: 485, floor: 0, label: 'Alameda Sul', area: 'Alameda Sul' },
+      'n_piscina_principal': { x: 620, y: 530, floor: 0, label: 'Deck Piscina Principal', area: 'Alameda das Palmeiras' },
+      'n_alam_arau': { x: 745, y: 215, floor: 0, label: 'Acesso Bloco Araucárias', area: 'Alameda Araucárias' },
+      'n_alam_palm': { x: 745, y: 420, floor: 0, label: 'Entrada Bloco Palmeiras', area: 'Alameda das Palmeiras' },
+      'n_alam_palm_sul': { x: 745, y: 485, floor: 0, label: 'Alameda das Palmeiras', area: 'Alameda das Palmeiras' },
+
+      // Bloco Palmeiras (Térreo ao 3º Andar)
+      'n_palm_hall_0': { x: 785, y: 420, floor: 0, building: 'palmeiras', label: 'Hall Térreo — Bloco Palmeiras' },
+      'n_palm_elev_0': { x: 815, y: 390, floor: 0, building: 'palmeiras', label: 'Elevador / Rampa — Bloco Palmeiras' },
+      'n_palm_esc_0': { x: 815, y: 450, floor: 0, building: 'palmeiras', label: 'Escada Social — Bloco Palmeiras' },
+
+      'n_palm_elev_1': { x: 815, y: 390, floor: 1, building: 'palmeiras', label: '1º Andar (Elevador) — Bloco Palmeiras' },
+      'n_palm_esc_1': { x: 815, y: 450, floor: 1, building: 'palmeiras', label: '1º Andar (Escada) — Bloco Palmeiras' },
+      'n_palm_corr_1': { x: 855, y: 390, floor: 1, building: 'palmeiras', label: 'Corredor 1º Andar' },
+      'n_palm_ap101': { x: 880, y: 360, floor: 1, building: 'palmeiras', label: 'Porta do Apartamento 101' },
+
+      'n_palm_elev_2': { x: 815, y: 390, floor: 2, building: 'palmeiras', label: '2º Andar (Elevador) — Bloco Palmeiras' },
+      'n_palm_esc_2': { x: 815, y: 450, floor: 2, building: 'palmeiras', label: '2º Andar (Escada) — Bloco Palmeiras' },
+      'n_palm_corr_2': { x: 855, y: 410, floor: 2, building: 'palmeiras', label: 'Corredor 2º Andar' },
+      'n_palm_ap204': { x: 880, y: 410, floor: 2, building: 'palmeiras', label: 'Porta do Apartamento 204' },
+
+      'n_palm_elev_3': { x: 815, y: 390, floor: 3, building: 'palmeiras', label: '3º Andar (Elevador) — Bloco Palmeiras' },
+      'n_palm_esc_3': { x: 815, y: 450, floor: 3, building: 'palmeiras', label: '3º Andar (Escada) — Bloco Palmeiras' },
+      'n_palm_corr_3': { x: 855, y: 445, floor: 3, building: 'palmeiras', label: 'Corredor 3º Andar' },
+      'n_palm_ap304': { x: 880, y: 445, floor: 3, building: 'palmeiras', label: 'Porta do Apartamento 304' },
+
+      // Bloco Araucárias (Térreo ao 2º Andar)
+      'n_arau_hall_0': { x: 745, y: 185, floor: 0, building: 'araucarias', label: 'Hall Térreo — Bloco Araucárias' },
+      'n_arau_elev_0': { x: 775, y: 155, floor: 0, building: 'araucarias', label: 'Elevador / Rampa — Bloco Araucárias' },
+      'n_arau_esc_0': { x: 715, y: 155, floor: 0, building: 'araucarias', label: 'Escada — Bloco Araucárias' },
+
+      'n_arau_elev_2': { x: 775, y: 155, floor: 2, building: 'araucarias', label: '2º Andar (Elevador) — Bloco Araucárias' },
+      'n_arau_esc_2': { x: 715, y: 155, floor: 2, building: 'araucarias', label: '2º Andar (Escada) — Bloco Araucárias' },
+      'n_arau_corr_2': { x: 810, y: 135, floor: 2, building: 'araucarias', label: 'Corredor 2º Andar' },
+      'n_arau_ap405': { x: 840, y: 135, floor: 2, building: 'araucarias', label: 'Porta do Apartamento 405' }
+    };
+
+    // Arestas bidirecionais [from, to, distMeters, type ('walk' | 'elevator' | 'stairs')]
+    const GRAPH_EDGES = [
+      // Alamedas externas
+      ['n_recepcao', 'n_cruz_oeste', 25, 'walk'],
+      ['n_cruz_oeste', 'n_kids', 35, 'walk'],
+      ['n_cruz_oeste', 'n_cruz_sudoeste', 30, 'walk'],
+      ['n_cruz_sudoeste', 'n_spa', 15, 'walk'],
+      ['n_spa', 'n_piscina_termica', 22, 'walk'],
+      ['n_cruz_oeste', 'n_praca_central', 45, 'walk'],
+      ['n_praca_central', 'n_cruz_norte', 30, 'walk'],
+      ['n_cruz_norte', 'n_restaurante', 15, 'walk'],
+      ['n_cruz_norte', 'n_alam_arau', 50, 'walk'],
+      ['n_praca_central', 'n_cruz_sul', 28, 'walk'],
+      ['n_cruz_sul', 'n_piscina_termica', 20, 'walk'],
+      ['n_cruz_sul', 'n_piscina_principal', 28, 'walk'],
+      ['n_cruz_sul', 'n_alam_palm_sul', 48, 'walk'],
+      ['n_alam_palm_sul', 'n_alam_palm', 18, 'walk'],
+      ['n_alam_arau', 'n_alam_palm', 45, 'walk'],
+
+      // Conexão Bloco Palmeiras
+      ['n_alam_palm', 'n_palm_hall_0', 10, 'walk'],
+      ['n_palm_hall_0', 'n_palm_elev_0', 8, 'walk'],
+      ['n_palm_hall_0', 'n_palm_esc_0', 8, 'walk'],
+
+      // Transições Verticais Palmeiras (Elevador/Rampa acessível vs Escada)
+      ['n_palm_elev_0', 'n_palm_elev_1', 12, 'elevator'],
+      ['n_palm_elev_1', 'n_palm_elev_2', 12, 'elevator'],
+      ['n_palm_elev_2', 'n_palm_elev_3', 12, 'elevator'],
+      ['n_palm_esc_0', 'n_palm_esc_1', 10, 'stairs'],
+      ['n_palm_esc_1', 'n_palm_esc_2', 10, 'stairs'],
+      ['n_palm_esc_2', 'n_palm_esc_3', 10, 'stairs'],
+
+      // Corredores Internos Palmeiras
+      ['n_palm_elev_1', 'n_palm_corr_1', 10, 'walk'],
+      ['n_palm_esc_1', 'n_palm_corr_1', 14, 'walk'],
+      ['n_palm_corr_1', 'n_palm_ap101', 8, 'walk'],
+
+      ['n_palm_elev_2', 'n_palm_corr_2', 10, 'walk'],
+      ['n_palm_esc_2', 'n_palm_corr_2', 12, 'walk'],
+      ['n_palm_corr_2', 'n_palm_ap204', 8, 'walk'],
+
+      ['n_palm_elev_3', 'n_palm_corr_3', 12, 'walk'],
+      ['n_palm_esc_3', 'n_palm_corr_3', 10, 'walk'],
+      ['n_palm_corr_3', 'n_palm_ap304', 8, 'walk'],
+
+      // Conexão Bloco Araucárias
+      ['n_alam_arau', 'n_arau_hall_0', 10, 'walk'],
+      ['n_arau_hall_0', 'n_arau_elev_0', 8, 'walk'],
+      ['n_arau_hall_0', 'n_arau_esc_0', 8, 'walk'],
+      ['n_arau_elev_0', 'n_arau_elev_2', 16, 'elevator'],
+      ['n_arau_esc_0', 'n_arau_esc_2', 14, 'stairs'],
+      ['n_arau_elev_2', 'n_arau_corr_2', 10, 'walk'],
+      ['n_arau_esc_2', 'n_arau_corr_2', 16, 'walk'],
+      ['n_arau_corr_2', 'n_arau_ap405', 8, 'walk']
+    ];
+
+    /* ===========================================================
+       3. DADOS DAS PLANTAS INTERNAS DOS PRÉDIOS (VISÃO MICRO)
+       =========================================================== */
+    const BUILDINGS_DATA = {
+      palmeiras: {
+        id: 'palmeiras',
+        name: 'Bloco Residencial Palmeiras',
+        floors: [
+          {
+            level: 0,
+            label: 'Térreo',
+            rooms: [
+              { id: 'bloco-palmeiras-t', name: 'Hall & Concierge Palmeiras', x: 40, y: 85, w: 140, h: 100, color: '#FDE68A', text: '#78350F' },
+              { id: 'piscina-principal', name: 'Saída para Piscina Principal', x: 340, y: 185, w: 145, h: 55, color: '#BAE6FD', text: '#0369A1' }
+            ]
+          },
+          {
+            level: 1,
+            label: '1º Andar',
+            rooms: [
+              { id: 'ap-101', name: 'Apartamento 101', x: 250, y: 25, w: 110, h: 75, color: '#DCFCE7', text: '#166534' },
+              { id: 'ap-101', name: 'Apartamento 102', x: 375, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-101', name: 'Apartamento 103', x: 250, y: 170, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-101', name: 'Apartamento 104', x: 375, y: 170, w: 110, h: 75, color: '#F3F4F6', text: '#374151' }
+            ]
+          },
+          {
+            level: 2,
+            label: '2º Andar',
+            rooms: [
+              { id: 'ap-204', name: 'Apartamento 201', x: 250, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-204', name: 'Apartamento 202', x: 375, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-204', name: 'Apartamento 203', x: 250, y: 170, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-204', name: 'Apartamento 204', x: 375, y: 170, w: 110, h: 75, color: '#DCFCE7', text: '#166534' }
+            ]
+          },
+          {
+            level: 3,
+            label: '3º Andar',
+            rooms: [
+              { id: 'ap-304', name: 'Apartamento 301', x: 250, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-304', name: 'Apartamento 302', x: 375, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-304', name: 'Apartamento 303', x: 250, y: 170, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-304', name: 'Apartamento 304', x: 375, y: 170, w: 110, h: 75, color: '#DCFCE7', text: '#166534' }
+            ]
+          }
+        ]
+      },
+      araucarias: {
+        id: 'araucarias',
+        name: 'Bloco Residencial Araucárias',
+        floors: [
+          {
+            level: 0,
+            label: 'Térreo',
+            rooms: [
+              { id: 'bloco-araucarias-t', name: 'Hall Araucárias', x: 40, y: 85, w: 140, h: 100, color: '#FED7AA', text: '#7C2D12' },
+              { id: 'restaurante', name: 'Acesso Restaurante', x: 340, y: 185, w: 145, h: 55, color: '#D1FAE5', text: '#065F46' }
+            ]
+          },
+          {
+            level: 1,
+            label: '1º Andar',
+            rooms: [
+              { id: 'ap-405', name: 'Apartamento 311', x: 250, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-405', name: 'Apartamento 312', x: 375, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' }
+            ]
+          },
+          {
+            level: 2,
+            label: '2º Andar',
+            rooms: [
+              { id: 'ap-405', name: 'Apartamento 404', x: 250, y: 25, w: 110, h: 75, color: '#F3F4F6', text: '#374151' },
+              { id: 'ap-405', name: 'Apartamento 405', x: 375, y: 25, w: 110, h: 75, color: '#DCFCE7', text: '#166534' }
+            ]
+          }
+        ]
+      }
+    };
+
+    /* ===========================================================
+       4. ESTADO GLOBAL DA APLICAÇÃO
+       =========================================================== */
+    const state = {
+      currentAnchorId: 'recepcao',
+      currentDestId: null,
+      pcdMode: false,
+      voiceEnabled: false,
+      is3DMode: false,
+      sheetCollapsed: false,
+
+      // Câmera 2D (Pan & Zoom)
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      isDragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+
+      // Rota & Simulação
+      activeRoute: null, // { nodeIds, steps, totalMeters, etaMin }
+      simPlaying: false,
+      simProgress: 0, // 0..1
+      simAnimFrame: null,
+      lastAnnouncedStep: -1,
+
+      // Modal Planta Interna
+      modalBuildingId: 'palmeiras',
+      modalFloorLevel: 0
+    };
+
+    /* ===========================================================
+       5. UTILITÁRIOS DE VOZ & FEEDBACK
+       =========================================================== */
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      const txt = document.getElementById('toast-msg');
+      txt.textContent = msg;
+      box.classList.remove('opacity-0');
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add('opacity-0'), 2600);
+    }
+
+    function speakText(text) {
+      if (!state.voiceEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'pt-BR';
+        utter.rate = 1.05;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        console.warn('Speech synthesis indisponível:', e);
+      }
+    }
+
+    /* ===========================================================
+       6. ENTRADA ZERO-ATRITO VIA URL (?local=...)
+       =========================================================== */
+    function initFromURL() {
+      const params = new URLSearchParams(window.location.search);
+      const localSlug = (params.get('local') || '').toLowerCase().trim();
+      if (localSlug && RESORT_POIS[localSlug]) {
+        anchorAtLocation(localSlug, false);
+      } else {
+        anchorAtLocation('recepcao', false);
+      }
+    }
+
+    function anchorAtLocation(poiId, announce = true) {
+      const poi = RESORT_POIS[poiId] || RESORT_POIS['recepcao'];
+      state.currentAnchorId = poi.id;
+
+      // Atualiza pílula no topo
+      document.getElementById('current-anchor-label').textContent = poi.name;
+
+      // Move pino azul no mapa 2D
+      const userMarker = document.getElementById('user-marker');
+      userMarker.setAttribute('transform', `translate(${poi.macroX}, ${poi.macroY})`);
+
+      // Sincroniza posição do avatar 3D se já inicializado
+      if (window.ThreeEngine && window.ThreeEngine.initialized) {
+        window.ThreeEngine.teleportAvatar(poi.world3D.x, poi.world3D.z);
+      }
+
+      // Foca suavemente a câmera 2D perto do ponto ancorado
+      focusCameraNearPoint(poi.macroX, poi.macroY, 1.35);
+
+      if (announce) {
+        showToast(`📍 Ancorado em: ${poi.name}`);
+      }
+
+      // Se houver destino ativo, recalcula rota automaticamente
+      if (state.currentDestId && state.currentDestId !== poi.id) {
+        calculateAndRenderRoute(state.currentDestId);
+      }
+    }
+
+    /* ===========================================================
+       7. CONTROLE DE CÂMERA 2D (ZOOM, PAN, FIT, CENTRALIZAR)
+       =========================================================== */
+    function applyMapTransform() {
+      const svg = document.getElementById('resort-svg');
+      svg.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    }
+
+    function focusCameraNearPoint(svgX, svgY, targetZoom = 1.35) {
+      const viewport = document.getElementById('map-viewport');
+      const vw = viewport.clientWidth || window.innerWidth;
+      const vh = viewport.clientHeight || window.innerHeight;
+
+      // Calcula escala base do viewBox 1000x720
+      const baseScale = Math.min(vw / 1000, vh / 720);
+      const renderedW = 1000 * baseScale;
+      const renderedH = 720 * baseScale;
+      const offsetX = (vw - renderedW) / 2;
+      const offsetY = (vh - renderedH) / 2;
+
+      state.zoom = targetZoom;
+      const pointPxX = offsetX + svgX * baseScale;
+      const pointPxY = offsetY + svgY * baseScale;
+
+      state.panX = vw / 2 - pointPxX * state.zoom;
+      state.panY = (vh * 0.44) - pointPxY * state.zoom;
+      clampPan();
+      applyMapTransform();
+    }
+
+    function fitWholeResort() {
+      state.zoom = 1;
+      state.panX = 0;
+      state.panY = 0;
+      applyMapTransform();
+      showToast('🗺️ Visão completa do Tauá Resort');
+    }
+
+    function centerOnUser(notify = false) {
+      const poi = RESORT_POIS[state.currentAnchorId];
+      if (!poi) return;
+      focusCameraNearPoint(poi.macroX, poi.macroY, 1.4);
+      if (notify) showToast(`🎯 Centralizado em: ${poi.name}`);
+    }
+
+    function zoomMap(factor) {
+      const viewport = document.getElementById('map-viewport');
+      const vw = viewport.clientWidth;
+      const vh = viewport.clientHeight;
+      const oldZoom = state.zoom;
+      const newZoom = Math.min(3.2, Math.max(0.85, oldZoom * factor));
+
+      const cx = vw / 2;
+      const cy = vh / 2;
+      state.panX = cx - (cx - state.panX) * (newZoom / oldZoom);
+      state.panY = cy - (cy - state.panY) * (newZoom / oldZoom);
+      state.zoom = newZoom;
+      clampPan();
+      applyMapTransform();
+    }
+
+    function clampPan() {
+      const viewport = document.getElementById('map-viewport');
+      const vw = viewport.clientWidth;
+      const vh = viewport.clientHeight;
+      const maxOffsetX = vw * 0.65 * state.zoom;
+      const maxOffsetY = vh * 0.65 * state.zoom;
+      state.panX = Math.max(-maxOffsetX, Math.min(maxOffsetX, state.panX));
+      state.panY = Math.max(-maxOffsetY, Math.min(maxOffsetY, state.panY));
+    }
+
+    function initMapGestures() {
+      const viewport = document.getElementById('map-viewport');
+      let lastPinchDist = 0;
+
+      viewport.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.interactive-building') || e.target.closest('.poi-area')) return;
+        state.isDragging = true;
+        state.dragStartX = e.clientX - state.panX;
+        state.dragStartY = e.clientY - state.panY;
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!state.isDragging) return;
+        state.panX = e.clientX - state.dragStartX;
+        state.panY = e.clientY - state.dragStartY;
+        clampPan();
+        applyMapTransform();
+      });
+
+      window.addEventListener('pointerup', () => {
+        state.isDragging = false;
+      });
+
+      // Zoom com scroll do mouse
+      viewport.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.14 : 0.88;
+        zoomMap(factor);
+      }, { passive: false });
+
+      // Suporte a Pinça Touch (Mobile)
+      viewport.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (lastPinchDist > 0) {
+            const ratio = dist / lastPinchDist;
+            zoomMap(ratio);
+          }
+          lastPinchDist = dist;
+        }
+      }, { passive: false });
+
+      viewport.addEventListener('touchend', () => {
+        lastPinchDist = 0;
+      });
+
+      // Clique direto nas áreas abertas do mapa SVG
+      document.querySelectorAll('.poi-area').forEach((el) => {
+        el.addEventListener('click', () => {
+          const poiId = el.getAttribute('data-poi');
+          if (poiId) quickSelectDest(poiId);
+        });
+      });
+    }
+
+    /* ===========================================================
+       8. ALGORITMO DE DIJKSTRA + COMPRESSOR TURN-BY-TURN
+       =========================================================== */
+    function computeDijkstra(startNodeId, endNodeId, pcdOnly) {
+      const adj = {};
+      Object.keys(GRAPH_NODES).forEach((k) => (adj[k] = []));
+
+      GRAPH_EDGES.forEach(([u, v, dist, type]) => {
+        if (pcdOnly && type === 'stairs') return; // Bloqueia escadas no Modo PcD
+        // Penaliza levemente escadas se PcD estiver ativo ou prioriza elevador
+        const weight = pcdOnly && type === 'elevator' ? dist * 0.85 : dist;
+        adj[u].push({ to: v, dist, weight, type });
+        adj[v].push({ to: u, dist, weight, type });
+      });
+
+      const distMap = {};
+      const prevMap = {};
+      const edgeTypeMap = {};
+      const visited = new Set();
+
+      Object.keys(GRAPH_NODES).forEach((k) => (distMap[k] = Infinity));
+      distMap[startNodeId] = 0;
+
+      while (visited.size < Object.keys(GRAPH_NODES).length) {
+        let u = null;
+        let best = Infinity;
+        for (const k of Object.keys(GRAPH_NODES)) {
+          if (!visited.has(k) && distMap[k] < best) {
+            best = distMap[k];
+            u = k;
+          }
+        }
+        if (!u || u === endNodeId) break;
+        visited.add(u);
+
+        for (const edge of adj[u]) {
+          if (visited.has(edge.to)) continue;
+          const alt = distMap[u] + edge.weight;
+          if (alt < distMap[edge.to]) {
+            distMap[edge.to] = alt;
+            prevMap[edge.to] = u;
+            edgeTypeMap[edge.to] = { dist: edge.dist, type: edge.type };
+          }
+        }
+      }
+
+      if (distMap[endNodeId] === Infinity) return null;
+
+      const nodeIds = [];
+      let curr = endNodeId;
+      while (curr) {
+        nodeIds.unshift(curr);
+        curr = prevMap[curr];
+      }
+
+      // Gera passos comprimidos estilo Google Maps (Turn-by-Turn)
+      const steps = [];
+      let totalMeters = 0;
+      let accWalkMeters = 0;
+      let walkStartNode = GRAPH_NODES[nodeIds[0]];
+
+      for (let i = 1; i < nodeIds.length; i++) {
+        const prevNode = GRAPH_NODES[nodeIds[i - 1]];
+        const currNode = GRAPH_NODES[nodeIds[i]];
+        const info = edgeTypeMap[nodeIds[i]];
+        totalMeters += info.dist;
+
+        if (info.type === 'elevator' || info.type === 'stairs') {
+          if (accWalkMeters > 0) {
+            steps.push({
+              icon: '🚶‍♂️',
+              text: `Siga ${accWalkMeters}m pela ${walkStartNode.area || 'alameda'} até ${prevNode.label}`,
+              nodeIndex: i - 1
+            });
+            accWalkMeters = 0;
+          }
+          const via = info.type === 'elevator' ? (pcdOnly ? 'Elevador / Rampa Acessível' : 'Elevador') : 'Escada Social';
+          steps.push({
+            icon: info.type === 'elevator' ? '🛗' : '🪜',
+            text: `Suba pelo ${via} até o ${currNode.floor}º Andar`,
+            nodeIndex: i
+          });
+          walkStartNode = currNode;
+        } else {
+          accWalkMeters += info.dist;
+          const isLast = i === nodeIds.length - 1;
+          if (isLast && accWalkMeters > 0) {
+            steps.push({
+              icon: '🏁',
+              text: `Siga ${accWalkMeters}m até ${currNode.label}`,
+              nodeIndex: i
+            });
+          }
+        }
+      }
+
+      if (steps.length === 0) {
+        steps.push({
+          icon: '🏁',
+          text: `Você já está em ${GRAPH_NODES[endNodeId].label}`,
+          nodeIndex: nodeIds.length - 1
+        });
+      }
+
+      return {
+        nodeIds,
+        steps,
+        totalMeters,
+        etaMin: Math.max(1, Math.round(totalMeters / 65))
+      };
+    }
+
+    function calculateAndRenderRoute(destPoiId) {
+      const originPoi = RESORT_POIS[state.currentAnchorId];
+      const destPoi = RESORT_POIS[destPoiId];
+      if (!originPoi || !destPoi) return;
+
+      if (originPoi.id === destPoi.id) {
+        showToast('📍 Você já está neste local!');
+        return;
+      }
+
+      stopSimulation();
+      state.currentDestId = destPoi.id;
+
+      const route = computeDijkstra(originPoi.nodeId, destPoi.nodeId, state.pcdMode);
+      if (!route) {
+        showToast('⚠️ Não foi possível calcular rota para este ponto.');
+        return;
+      }
+
+      state.activeRoute = route;
+      state.simProgress = 0;
+      state.lastAnnouncedStep = -1;
+
+      renderRouteOn2DMap(route, destPoi);
+
+      // Se estiver no 3D, desenha a trilha luminosa no chão 3D
+      if (window.ThreeEngine && window.ThreeEngine.initialized) {
+        window.ThreeEngine.draw3DRoute(route.nodeIds, state.pcdMode);
+      }
+
+      // Atualiza Bottom Sheet para o estado de navegação
+      updateBottomSheetState('navigating');
+      document.getElementById('route-dest-title').textContent = destPoi.name;
+      document.getElementById('route-summary-meta').textContent = `${route.totalMeters}m • ~${route.etaMin} min`;
+
+      const badge = document.getElementById('route-mode-badge');
+      if (state.pcdMode) {
+        badge.textContent = '♿ Rota Acessível PcD';
+        badge.className = 'text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-sky-100 text-sky-800';
+      } else {
+        badge.textContent = 'Rota Mais Rápida';
+        badge.className = 'text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+      }
+
+      // Mostra botão rápido de ver planta do andar se o destino ficar dentro de um prédio
+      const btnFloor = document.getElementById('btn-view-floorplan-inline');
+      if (destPoi.building) {
+        btnFloor.classList.remove('hidden');
+      } else {
+        btnFloor.classList.add('hidden');
+      }
+
+      updateStepUI(0);
+      speakText(`Rota iniciada para ${destPoi.name}. ${route.steps[0].text}`);
+
+      // Enquadra o resort para mostrar origem e destino
+      fitWholeResort();
+    }
+
+    function renderRouteOn2DMap(route, destPoi) {
+      const routeLayer = document.getElementById('route-layer');
+      routeLayer.innerHTML = '';
+
+      const pts = route.nodeIds.map((id) => {
+        const n = GRAPH_NODES[id];
+        return `${n.x},${n.y}`;
+      }).join(' ');
+
+      const strokeColor = state.pcdMode ? '#0284C7' : '#10B981';
+
+      // Sombra branca de contraste da linha
+      const bgLine = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      bgLine.setAttribute('points', pts);
+      bgLine.setAttribute('fill', 'none');
+      bgLine.setAttribute('stroke', '#FFFFFF');
+      bgLine.setAttribute('stroke-width', '11');
+      bgLine.setAttribute('stroke-linecap', 'round');
+      bgLine.setAttribute('stroke-linejoin', 'round');
+
+      // Linha principal colorida
+      const mainLine = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      mainLine.setAttribute('points', pts);
+      mainLine.setAttribute('fill', 'none');
+      mainLine.setAttribute('stroke', strokeColor);
+      mainLine.setAttribute('stroke-width', '6.5');
+      mainLine.setAttribute('stroke-linecap', 'round');
+      mainLine.setAttribute('stroke-linejoin', 'round');
+
+      // Fluxo animado branco interno
+      const flowLine = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      flowLine.setAttribute('points', pts);
+      flowLine.setAttribute('fill', 'none');
+      flowLine.setAttribute('stroke', '#FFFFFF');
+      flowLine.setAttribute('stroke-width', '2.5');
+      flowLine.setAttribute('stroke-linecap', 'round');
+      flowLine.setAttribute('class', 'route-animated-dash');
+
+      routeLayer.appendChild(bgLine);
+      routeLayer.appendChild(mainLine);
+      routeLayer.appendChild(flowLine);
+
+      // Posiciona marcador do destino
+      const destMarker = document.getElementById('dest-marker');
+      destMarker.style.display = 'block';
+      destMarker.setAttribute('transform', `translate(${destPoi.macroX}, ${destPoi.macroY})`);
+    }
+
+    function updateStepUI(stepIdx) {
+      if (!state.activeRoute) return;
+      const steps = state.activeRoute.steps;
+      const safeIdx = Math.min(steps.length - 1, Math.max(0, stepIdx));
+      const step = steps[safeIdx];
+
+      document.getElementById('step-icon').textContent = step.icon;
+      document.getElementById('step-counter').textContent = `Passo ${safeIdx + 1} de ${steps.length}`;
+      document.getElementById('step-instruction').textContent = step.text;
+
+      if (state.lastAnnouncedStep !== safeIdx) {
+        state.lastAnnouncedStep = safeIdx;
+        if (safeIdx > 0) speakText(step.text);
+      }
+    }
+
+    /* ===========================================================
+       9. ANIMAÇÃO SUAVE DA CAMINHADA (2D E 3D SINCRONIZADOS)
+       =========================================================== */
+    function toggleSimulation() {
+      if (!state.activeRoute) return;
+      if (state.simPlaying) {
+        stopSimulation();
+      } else {
+        startSimulation();
+      }
+    }
+
+    function startSimulation() {
+      if (!state.activeRoute) return;
+      if (state.simProgress >= 1) state.simProgress = 0;
+
+      state.simPlaying = true;
+      document.getElementById('sim-play-icon').textContent = '⏸';
+      document.getElementById('sim-play-text').textContent = 'Pausar Caminhada';
+
+      const nodeIds = state.activeRoute.nodeIds;
+      const coords = nodeIds.map((id) => GRAPH_NODES[id]);
+      const totalSegments = Math.max(1, coords.length - 1);
+      const durationMs = Math.max(4500, totalSegments * 1350);
+      let startTime = performance.now() - state.simProgress * durationMs;
+
+      function stepFrame(now) {
+        if (!state.simPlaying) return;
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / durationMs);
+        state.simProgress = t;
+
+        const exactSeg = t * totalSegments;
+        const segIdx = Math.min(totalSegments - 1, Math.floor(exactSeg));
+        const segT = exactSeg - segIdx;
+
+        const p1 = coords[segIdx];
+        const p2 = coords[segIdx + 1] || p1;
+        const curX = p1.x + (p2.x - p1.x) * segT;
+        const curY = p1.y + (p2.y - p1.y) * segT;
+
+        // Move marcador 2D
+        document.getElementById('user-marker').setAttribute('transform', `translate(${curX}, ${curY})`);
+
+        // Move avatar 3D proporcionalmente
+        if (window.ThreeEngine && window.ThreeEngine.initialized) {
+          const wx = (curX - 500) * 0.1;
+          const wz = (curY - 360) * 0.1;
+          window.ThreeEngine.teleportAvatar(wx, wz);
+        }
+
+        // Atualiza instrução Turn-by-Turn correspondente
+        const steps = state.activeRoute.steps;
+        const activeStepIdx = steps.findIndex((s) => s.nodeIndex >= segIdx + 1);
+        updateStepUI(activeStepIdx === -1 ? steps.length - 1 : activeStepIdx);
+
+        if (t < 1) {
+          state.simAnimFrame = requestAnimationFrame(stepFrame);
+        } else {
+          finishRouteSimulation();
+        }
+      }
+
+      state.simAnimFrame = requestAnimationFrame(stepFrame);
+    }
+
+    function stopSimulation() {
+      state.simPlaying = false;
+      if (state.simAnimFrame) cancelAnimationFrame(state.simAnimFrame);
+      document.getElementById('sim-play-icon').textContent = '▶';
+      document.getElementById('sim-play-text').textContent = 'Simular Caminhada';
+    }
+
+    function finishRouteSimulation() {
+      stopSimulation();
+      const destPoi = RESORT_POIS[state.currentDestId];
+      if (!destPoi) return;
+
+      // Atualiza âncora atual para o destino alcançado
+      state.currentAnchorId = destPoi.id;
+      document.getElementById('current-anchor-label').textContent = destPoi.name;
+
+      // Exibe estado de chegada DENTRO do Bottom Sheet (sem cobrir o mapa!)
+      document.getElementById('arrived-dest-name').textContent = destPoi.name;
+      document.getElementById('rating-thanks').classList.add('hidden');
+      document.querySelectorAll('.star-btn').forEach((b) => b.classList.replace('text-amber-400', 'text-stone-300'));
+      updateBottomSheetState('arrived');
+
+      speakText(`Você chegou ao seu destino: ${destPoi.name}.`);
+    }
+
+    function cancelRoute() {
+      stopSimulation();
+      state.currentDestId = null;
+      state.activeRoute = null;
+      document.getElementById('route-layer').innerHTML = '';
+      document.getElementById('dest-marker').style.display = 'none';
+      if (window.ThreeEngine && window.ThreeEngine.initialized) {
+        window.ThreeEngine.clear3DRoute();
+      }
+      updateBottomSheetState('idle');
+    }
+
+    function rateRoute(stars) {
+      document.querySelectorAll('.star-btn').forEach((btn, idx) => {
+        if (idx < stars) {
+          btn.classList.remove('text-stone-300');
+          btn.classList.add('text-amber-400');
+        } else {
+          btn.classList.remove('text-amber-400');
+          btn.classList.add('text-stone-300');
+        }
+      });
+      document.getElementById('rating-thanks').classList.remove('hidden');
+      showToast(`⭐ Avaliação ${stars}/5 enviada!`);
+    }
+
+    /* ===========================================================
+       10. BOTTOM SHEET & CONTROLES DE BARRA SUPERIOR
+       =========================================================== */
+    function updateBottomSheetState(mode) {
+      const sheet = document.getElementById('bottom-sheet');
+      sheet.classList.remove('collapsed');
+      state.sheetCollapsed = false;
+
+      document.getElementById('sheet-idle').classList.toggle('hidden', mode !== 'idle');
+      document.getElementById('sheet-navigating').classList.toggle('hidden', mode !== 'navigating');
+      document.getElementById('sheet-arrived').classList.toggle('hidden', mode !== 'arrived');
+    }
+
+    function toggleBottomSheet() {
+      const sheet = document.getElementById('bottom-sheet');
+      state.sheetCollapsed = !state.sheetCollapsed;
+      sheet.classList.toggle('collapsed', state.sheetCollapsed);
+    }
+
+    function togglePCD() {
+      state.pcdMode = !state.pcdMode;
+      const btn = document.getElementById('btn-pcd');
+      if (state.pcdMode) {
+        btn.className = 'shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-sky-600 text-white border-sky-600 shadow-sm';
+        showToast('♿ Modo Acessível PcD ativado (Rampas e Elevadores)');
+      } else {
+        btn.className = 'shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-stone-100 text-stone-600 border-stone-200';
+        showToast('Modo de rota padrão ativado');
+      }
+
+      if (state.currentDestId) {
+        calculateAndRenderRoute(state.currentDestId);
+      }
+    }
+
+    function toggleVoice() {
+      state.voiceEnabled = !state.voiceEnabled;
+      const btn = document.getElementById('btn-voice');
+      const icon = document.getElementById('voice-icon');
+      if (state.voiceEnabled) {
+        icon.textContent = '🔊';
+        btn.className = 'shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-taua-forest text-white border-taua-forest';
+        showToast('🔊 Instruções por voz ativadas');
+        speakText('Instruções por voz ativadas.');
+      } else {
+        icon.textContent = '🔇';
+        btn.className = 'shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-stone-100 text-stone-600 border-stone-200';
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        showToast('🔇 Voz desativada');
+      }
+    }
+
+    /* ===========================================================
+       11. BUSCA INTELIGENTE & CHIPS RÁPIDOS
+       =========================================================== */
+    function initSearch() {
+      const input = document.getElementById('search-input');
+      const resultsBox = document.getElementById('search-results');
+      const clearBtn = document.getElementById('btn-clear-search');
+
+      function renderResults(query) {
+        const q = query.toLowerCase().trim();
+        clearBtn.classList.toggle('hidden', q.length === 0);
+
+        const list = Object.values(RESORT_POIS).filter((poi) => {
+          if (!q) return true;
+          return (
+            poi.name.toLowerCase().includes(q) ||
+            poi.id.toLowerCase().includes(q) ||
+            poi.category.toLowerCase().includes(q) ||
+            poi.desc.toLowerCase().includes(q)
+          );
+        });
+
+        if (list.length === 0) {
+          resultsBox.innerHTML = `<div class="p-4 text-xs text-stone-500 text-center">Nenhum local encontrado para "${query}".</div>`;
+        } else {
+          resultsBox.innerHTML = list.map((poi) => `
+            <button onclick="selectSearchItem('${poi.id}')" class="w-full text-left px-4 py-3 hover:bg-taua-sand flex items-center justify-between gap-3 transition">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-9 h-9 rounded-xl bg-taua-sand flex items-center justify-center text-lg shrink-0">${poi.icon}</span>
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-stone-800 truncate">${poi.name}</div>
+                  <div class="text-xs text-stone-500 truncate">${poi.desc}</div>
+                </div>
+              </div>
+              <span class="text-xs font-bold text-taua-terracotta shrink-0">Ir →</span>
+            </button>
+          `).join('');
+        }
+        resultsBox.classList.remove('hidden');
+      }
+
+      input.addEventListener('focus', () => renderResults(input.value));
+      input.addEventListener('input', () => renderResults(input.value));
+
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('header')) {
+          resultsBox.classList.add('hidden');
+        }
+      });
+    }
+
+    function selectSearchItem(poiId) {
+      const poi = RESORT_POIS[poiId];
+      document.getElementById('search-input').value = poi ? poi.name : '';
+      document.getElementById('search-results').classList.add('hidden');
+      document.getElementById('btn-clear-search').classList.remove('hidden');
+      calculateAndRenderRoute(poiId);
+    }
+
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      document.getElementById('btn-clear-search').classList.add('hidden');
+      document.getElementById('search-results').classList.add('hidden');
+    }
+
+    function quickFilter(term) {
+      const input = document.getElementById('search-input');
+      input.value = term;
+      input.focus();
+      input.dispatchEvent(new Event('input'));
+    }
+
+    function quickSelectDest(poiId) {
+      selectSearchItem(poiId);
+    }
+
+    /* ===========================================================
+       12. DRILL-DOWN MICRO: MODAL DE PLANTA INTERNA E ANDARES
+       =========================================================== */
+    function openBuildingModal(buildingId, defaultFloor = 0) {
+      const bData = BUILDINGS_DATA[buildingId];
+      if (!bData) return;
+
+      state.modalBuildingId = buildingId;
+      state.modalFloorLevel = defaultFloor;
+
+      document.getElementById('modal-building-title').textContent = bData.name;
+      renderBuildingFloorTabs();
+      renderBuildingFloorplan();
+      document.getElementById('building-modal').classList.remove('hidden');
+    }
+
+    function closeBuildingModal() {
+      document.getElementById('building-modal').classList.add('hidden');
+    }
+
+    function openDestinationBuildingFloorplan() {
+      const destPoi = RESORT_POIS[state.currentDestId];
+      if (destPoi && destPoi.building) {
+        openBuildingModal(destPoi.building, destPoi.floor || 0);
+      }
+    }
+
+    function renderBuildingFloorTabs() {
+      const bData = BUILDINGS_DATA[state.modalBuildingId];
+      const container = document.getElementById('floor-selector-tabs');
+      container.innerHTML = bData.floors.map((f) => {
+        const active = f.level === state.modalFloorLevel;
+        return `
+          <button onclick="switchModalFloor(${f.level})" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+            active
+              ? 'bg-taua-terracotta text-white shadow-sm'
+              : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
+          }">
+            ${f.label}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function switchModalFloor(level) {
+      state.modalFloorLevel = level;
+      renderBuildingFloorTabs();
+      renderBuildingFloorplan();
+    }
+
+    function renderBuildingFloorplan() {
+      const bData = BUILDINGS_DATA[state.modalBuildingId];
+      const floorObj = bData.floors.find((f) => f.level === state.modalFloorLevel) || bData.floors[0];
+      const svg = document.getElementById('floorplan-svg');
+
+      const roomsSvg = floorObj.rooms.map((r) => `
+        <g class="cursor-pointer" onclick="selectRoomFromFloorplan('${r.id}')">
+          <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="${r.color}" stroke="#CBD5E1" stroke-width="2" />
+          <text x="${r.x + r.w / 2}" y="${r.y + r.h / 2 - 4}" text-anchor="middle" font-size="11" font-weight="800" fill="${r.text}">${r.name}</text>
+          <text x="${r.x + r.w / 2}" y="${r.y + r.h / 2 + 12}" text-anchor="middle" font-size="9" font-weight="600" fill="${r.text}" opacity="0.8">Toque para ir →</text>
+        </g>
+      `).join('');
+
+      svg.innerHTML = `
+        <!-- Estrutura Externa do Pavimento -->
+        <rect x="15" y="12" width="490" height="246" rx="18" fill="#FAF6F0" stroke="#8C3B2B" stroke-width="3" />
+
+        <!-- Corredor Central -->
+        <rect x="180" y="108" width="315" height="54" rx="10" fill="#E5DEC9" />
+        <text x="335" y="139" text-anchor="middle" font-size="11" font-weight="700" fill="#78716C" letter-spacing="1.5">CORREDOR • ${floorObj.label.toUpperCase()}</text>
+
+        <!-- Elevador / Rampa Acessível PcD -->
+        <rect x="35" y="25" width="120" height="65" rx="12" fill="#E0F2FE" stroke="#0284C7" stroke-width="2" />
+        <text x="95" y="54" text-anchor="middle" font-size="16">🛗 ♿</text>
+        <text x="95" y="73" text-anchor="middle" font-size="10" font-weight="800" fill="#0369A1">Elevador &amp; Rampa</text>
+
+        <!-- Escada Social -->
+        <rect x="35" y="180" width="120" height="65" rx="12" fill="#FEF3C7" stroke="#D97706" stroke-width="2" />
+        <text x="95" y="209" text-anchor="middle" font-size="16">🪜</text>
+        <text x="95" y="228" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">Escada Social</text>
+
+        <!-- Quartos / Áreas do Pavimento -->
+        ${roomsSvg}
+      `;
+    }
+
+    function selectRoomFromFloorplan(poiId) {
+      closeBuildingModal();
+      selectSearchItem(poiId);
+    }
+
+    /* ===========================================================
+       13. GERADOR DE QR CODES REAIS EMBUTIDO
+       =========================================================== */
+    const QR_SAMPLE_POINTS = ['recepcao', 'piscina-principal', 'ap-304', 'restaurante'];
+
+    function openQRModal() {
+      const baseInput = document.getElementById('qr-base-url');
+      if (!baseInput.value) {
+        const cleanUrl = window.location.href.split('?')[0];
+        baseInput.value = cleanUrl.startsWith('http') ? cleanUrl : 'https://navindoor-taua.netlify.app/';
+      }
+      renderAllQRCodes();
+      document.getElementById('qr-modal').classList.remove('hidden');
+    }
+
+    function closeQRModal() {
+      document.getElementById('qr-modal').classList.add('hidden');
+    }
+
+    function renderAllQRCodes() {
+      const baseUrl = document.getElementById('qr-base-url').value.trim();
+      const grid = document.getElementById('qr-grid');
+      grid.innerHTML = '';
+
+      QR_SAMPLE_POINTS.forEach((slug) => {
+        const poi = RESORT_POIS[slug];
+        const fullUrl = `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}local=${slug}`;
+
+        const card = document.createElement('div');
+        card.className = 'bg-taua-sand rounded-2xl p-3 border border-stone-200 flex flex-col items-center text-center';
+
+        const qrBox = document.createElement('div');
+        qrBox.className = 'bg-white p-2 rounded-xl shadow-sm mb-2';
+
+        card.innerHTML = `
+          <div class="text-xs font-extrabold text-stone-800 mb-1">${poi.icon} ${poi.name}</div>
+          <div class="text-[10px] font-mono text-stone-500 mb-2">?local=${slug}</div>
+        `;
+        card.insertBefore(qrBox, card.children[1]);
+
+        const btnTest = document.createElement('button');
+        btnTest.className = 'mt-1 w-full bg-taua-forest hover:bg-taua-forestLight text-white text-[11px] font-bold py-1.5 px-2 rounded-xl transition';
+        btnTest.textContent = 'Simular Leitura Agora';
+        btnTest.onclick = () => {
+          closeQRModal();
+          anchorAtLocation(slug, true);
+        };
+        card.appendChild(btnTest);
+
+        grid.appendChild(card);
+
+        if (window.QRCode) {
+          new QRCode(qrBox, {
+            text: fullUrl,
+            width: 112,
+            height: 112,
+            colorDark: '#1E4D3B',
+            colorLight: '#FFFFFF',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      });
+    }
+
+    /* ===========================================================
+       14. MOTOR 3D INTERATIVO (THREE.JS + AVATAR + RAYCASTER + ROTA 3D)
+       =========================================================== */
+    function toggle3DMode() {
+      state.is3DMode = !state.is3DMode;
+      const map2d = document.getElementById('map-2d-container');
+      const view3d = document.getElementById('view-3d-container');
+      const btnText = document.getElementById('toggle-3d-text');
+      const btnIcon = document.getElementById('toggle-3d-icon');
+
+      if (state.is3DMode) {
+        map2d.classList.add('hidden');
+        view3d.classList.remove('hidden');
+        btnIcon.textContent = '🗺️';
+        btnText.textContent = 'Voltar ao 2D';
+
+        if (!window.ThreeEngine.initialized) {
+          window.ThreeEngine.init();
+        }
+        const anchorPoi = RESORT_POIS[state.currentAnchorId];
+        if (anchorPoi) {
+          window.ThreeEngine.teleportAvatar(anchorPoi.world3D.x, anchorPoi.world3D.z);
+        }
+        if (state.activeRoute) {
+          window.ThreeEngine.draw3DRoute(state.activeRoute.nodeIds, state.pcdMode);
+        }
+        showToast('🧭 Modo Exploração 3D Livre ativo!');
+      } else {
+        view3d.classList.add('hidden');
+        map2d.classList.remove('hidden');
+        btnIcon.textContent = '🧭';
+        btnText.textContent = 'Explorar em 3D';
+      }
+    }
+
+    function toggleCameraPOV() {
+      if (!window.ThreeEngine) return;
+      window.ThreeEngine.firstPerson = !window.ThreeEngine.firstPerson;
+      document.getElementById('pov-label').textContent = window.ThreeEngine.firstPerson ? '1ª Pessoa' : '3ª Pessoa';
+    }
+
+    window.ThreeEngine = {
+      initialized: false,
+      scene: null,
+      camera: null,
+      renderer: null,
+      avatar: null,
+      firstPerson: false,
+      yaw: -Math.PI / 2,
+      pitch: 0.35,
+      avatarPos: { x: -34, z: 0 },
+      keys: {},
+      joyVec: { x: 0, z: 0 },
+      clickableMeshes: [],
+      landmarks: [],
+      routeGroup: null,
+      routeArrows: [],
+
+      init() {
+        const container = document.getElementById('three-canvas-wrap');
+        try {
+          this.scene = new THREE.Scene();
+          this.scene.background = new THREE.Color(0xCBE7F8);
+          this.scene.fog = new THREE.FogExp2(0xCBE7F8, 0.0085);
+
+          const w = container.clientWidth || window.innerWidth;
+          const h = container.clientHeight || window.innerHeight;
+
+          this.camera = new THREE.PerspectiveCamera(55, w / h, 0.1, 300);
+          this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          this.renderer.setSize(w, h);
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          this.renderer.shadowMap.enabled = true;
+          container.appendChild(this.renderer.domElement);
+
+          // Luzes
+          const ambient = new THREE.AmbientLight(0xFFFDF8, 0.72);
+          this.scene.add(ambient);
+
+          const sun = new THREE.DirectionalLight(0xFFF3D6, 0.95);
+          sun.position.set(45, 70, 35);
+          sun.castShadow = true;
+          this.scene.add(sun);
+
+          this.buildWorld();
+          this.buildAvatar();
+          this.bindControls(container);
+
+          // ResizeObserver para evitar canvas preto em qualquer tela
+          const ro = new ResizeObserver(() => {
+            if (!container.clientWidth || !container.clientHeight) return;
+            this.camera.aspect = container.clientWidth / container.clientHeight;
+            this.camera.updateProjectionMatrix();
+            this.renderer.setSize(container.clientWidth, container.clientHeight);
+          });
+          ro.observe(container);
+
+          this.initialized = true;
+          this.animate();
+        } catch (err) {
+          console.error('Erro WebGL:', err);
+          container.innerHTML = `<div class="p-8 text-center text-stone-700 font-bold">Seu navegador não suporta WebGL 3D. Use o Mapa 2D interativo.</div>`;
+        }
+      },
+
+      buildWorld() {
+        // Gramado Base
+        const ground = new THREE.Mesh(
+          new THREE.PlaneGeometry(140, 110),
+          new THREE.MeshLambertMaterial({ color: 0xC8DFB8 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        this.scene.add(ground);
+
+        // Alamedas pavimentadas
+        const pathMat = new THREE.MeshLambertMaterial({ color: 0xF3EBDD });
+        const addPath = (x, z, w, d) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, d), pathMat);
+          m.position.set(x, 0.04, z);
+          m.receiveShadow = true;
+          this.scene.add(m);
+        };
+        addPath(-17, 0, 36, 3.2);    // Alameda Central Oeste
+        addPath(-23, -2, 3.2, 34);   // Eixo Oeste
+        addPath(-1, -1, 3.2, 38);    // Eixo Central
+        addPath(12, -14.5, 26, 3.2); // Alameda Araucárias
+        addPath(12, 12.5, 26, 3.2);  // Alameda Palmeiras
+        addPath(24.5, -1, 3.2, 28);  // Eixo Leste
+
+        // Helper para construir edifícios clicáveis
+        const addBuilding = ({ poiId, label, x, z, w, h, d, color, roofColor, floors = 1 }) => {
+          const group = new THREE.Group();
+          const floorH = h / floors;
+
+          for (let f = 0; f < floors; f++) {
+            const body = new THREE.Mesh(
+              new THREE.BoxGeometry(w, floorH - 0.12, d),
+              new THREE.MeshLambertMaterial({ color })
+            );
+            body.position.y = f * floorH + floorH / 2;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            body.userData = { poiId, label };
+            group.add(body);
+            this.clickableMeshes.push(body);
+
+            if (floors > 1 && f > 0) {
+              const slab = new THREE.Mesh(
+                new THREE.BoxGeometry(w + 0.35, 0.14, d + 0.35),
+                new THREE.MeshLambertMaterial({ color: 0xFAF6F0 })
+              );
+              slab.position.y = f * floorH;
+              group.add(slab);
+            }
+          }
+
+          const roof = new THREE.Mesh(
+            new THREE.BoxGeometry(w + 0.6, 0.55, d + 0.6),
+            new THREE.MeshLambertMaterial({ color: roofColor || 0x5C2418 })
+          );
+          roof.position.y = h + 0.25;
+          group.add(roof);
+
+          group.position.set(x, 0, z);
+          this.scene.add(group);
+          this.landmarks.push({ label, x, y: h + 1.8, z });
+        };
+
+        // Prédios e Estruturas
+        addBuilding({ poiId: 'recepcao', label: '🏨 Recepção Principal', x: -39, z: 0, w: 9, h: 4.5, d: 12, color: 0x9E4332, roofColor: 0x6E2C1F });
+        addBuilding({ poiId: 'kids-club', label: '🎪 Kids Club', x: -23, z: -24, w: 13, h: 4.2, d: 8, color: 0xF59E0B, roofColor: 0xB45309 });
+        addBuilding({ poiId: 'restaurante', label: '🍽️ Restaurante Sabores', x: -1, z: -25, w: 15, h: 4.8, d: 9, color: 0x245C47, roofColor: 0x163A2C });
+        addBuilding({ poiId: 'spa', label: '🧖‍♀️ Spa & Bem-Estar', x: -24, z: 14, w: 11, h: 3.8, d: 8, color: 0x6D5BA3, roofColor: 0x4C3D75 });
+
+        // Blocos Residenciais Multi-Andar
+        addBuilding({ poiId: 'ap-405', label: '🏢 Bloco Araucárias (3 Andares)', x: 29, z: -23, w: 20, h: 9.2, d: 10, color: 0x9A3412, roofColor: 0x6C230C, floors: 3 });
+        addBuilding({ poiId: 'ap-304', label: '🌴 Bloco Palmeiras (4 Andares)', x: 36, z: 6, w: 14, h: 12.2, d: 18, color: 0xA64633, roofColor: 0x6E2C1F, floors: 4 });
+
+        // Piscina Principal
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(19, 0.22, 11), new THREE.MeshLambertMaterial({ color: 0xC89D6C }));
+        deck.position.set(12, 0.11, 21);
+        this.scene.add(deck);
+
+        const water = new THREE.Mesh(
+          new THREE.BoxGeometry(16, 0.26, 8.5),
+          new THREE.MeshPhongMaterial({ color: 0x0EA5E9, transparent: true, opacity: 0.88 })
+        );
+        water.position.set(12, 0.14, 21);
+        water.userData = { poiId: 'piscina-principal', label: '🏊‍♂️ Piscina Principal' };
+        this.scene.add(water);
+        this.clickableMeshes.push(water);
+        this.landmarks.push({ label: '🏊‍♂️ Piscina Principal', x: 12, y: 2.2, z: 21 });
+
+        // Piscina Térmica
+        const thermal = new THREE.Mesh(
+          new THREE.BoxGeometry(11, 0.26, 8),
+          new THREE.MeshPhongMaterial({ color: 0x14B8A6, transparent: true, opacity: 0.9 })
+        );
+        thermal.position.set(-8, 0.14, 21);
+        thermal.userData = { poiId: 'piscina-termica', label: '♨️ Piscina Térmica' };
+        this.scene.add(thermal);
+        this.clickableMeshes.push(thermal);
+        this.landmarks.push({ label: '♨️ Piscina Térmica', x: -8, y: 2.2, z: 21 });
+
+        // Palmeiras estilizadas
+        const trunkMat = new THREE.MeshLambertMaterial({ color: 0x78553A });
+        const leafMat = new THREE.MeshLambertMaterial({ color: 0x2E7D32 });
+        const treeCoords = [[-14, -10], [8, -7], [11, 5], [-12, 6], [20, 22], [-30, 10]];
+        treeCoords.forEach(([tx, tz]) => {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 4.2, 7), trunkMat);
+          trunk.position.set(tx, 2.1, tz);
+          const crown = new THREE.Mesh(new THREE.ConeGeometry(1.8, 2.6, 7), leafMat);
+          crown.position.set(tx, 4.6, tz);
+          this.scene.add(trunk, crown);
+        });
+
+        this.routeGroup = new THREE.Group();
+        this.scene.add(this.routeGroup);
+      },
+
+      buildAvatar() {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.38, 1.1, 12),
+          new THREE.MeshLambertMaterial({ color: 0x0284C7 })
+        );
+        body.position.y = 0.75;
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 14, 14),
+          new THREE.MeshLambertMaterial({ color: 0xFBBF24 })
+        );
+        head.position.y = 1.55;
+        g.add(body, head);
+        this.avatar = g;
+        this.scene.add(g);
+      },
+
+      teleportAvatar(x, z) {
+        this.avatarPos.x = x;
+        this.avatarPos.z = z;
+        if (this.avatar) {
+          this.avatar.position.set(x, 0, z);
+        }
+      },
+
+      draw3DRoute(nodeIds, pcdMode) {
+        this.clear3DRoute();
+        if (!this.routeGroup) return;
+        const color = pcdMode ? 0x0284C7 : 0x10B981;
+        const mat = new THREE.MeshBasicMaterial({ color });
+
+        for (let i = 0; i < nodeIds.length - 1; i++) {
+          const n1 = GRAPH_NODES[nodeIds[i]];
+          const n2 = GRAPH_NODES[nodeIds[i + 1]];
+          const x1 = (n1.x - 500) * 0.1;
+          const z1 = (n1.y - 360) * 0.1;
+          const x2 = (n2.x - 500) * 0.1;
+          const z2 = (n2.y - 360) * 0.1;
+
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const len = Math.hypot(dx, dz);
+          if (len < 0.05) continue;
+
+          const seg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, len), mat);
+          seg.position.set((x1 + x2) / 2, 0.14, (z1 + z2) / 2);
+          seg.rotation.y = Math.atan2(dx, dz);
+          this.routeGroup.add(seg);
+
+          // Seta animada
+          const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.85, 4), new THREE.MeshBasicMaterial({ color: 0xFFFFFF }));
+          arrow.rotation.x = Math.PI / 2;
+          arrow.rotation.z = -Math.atan2(dx, dz);
+          arrow.position.set((x1 + x2) / 2, 0.32, (z1 + z2) / 2);
+          this.routeGroup.add(arrow);
+          this.routeArrows.push(arrow);
+        }
+      },
+
+      clear3DRoute() {
+        if (!this.routeGroup) return;
+        while (this.routeGroup.children.length > 0) {
+          this.routeGroup.remove(this.routeGroup.children[0]);
+        }
+        this.routeArrows = [];
+      },
+
+      bindControls(container) {
+        window.addEventListener('keydown', (e) => {
+          this.keys[e.code] = true;
+        });
+        window.addEventListener('keyup', (e) => {
+          this.keys[e.code] = false;
+        });
+
+        let dragging = false;
+        let downX = 0;
+        let downY = 0;
+        let lastX = 0;
+        let lastY = 0;
+
+        container.addEventListener('pointerdown', (e) => {
+          dragging = true;
+          downX = lastX = e.clientX;
+          downY = lastY = e.clientY;
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (!dragging || !state.is3DMode) return;
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          this.yaw -= dx * 0.006;
+          this.pitch = Math.max(0.08, Math.min(1.15, this.pitch + dy * 0.005));
+        });
+
+        window.addEventListener('pointerup', (e) => {
+          if (!dragging) return;
+          dragging = false;
+          // Clique curto sem arrastar -> Raycaster para selecionar prédio no 3D!
+          if (state.is3DMode && Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+            this.handleRaycasterClick(e, container);
+          }
+        });
+
+        // Joystick Touch Mobile
+        const joyZone = document.getElementById('joystick-zone');
+        const joyKnob = document.getElementById('joystick-knob');
+        joyZone.addEventListener('touchmove', (e) => {
+          e.preventDefault();
+          const rect = joyZone.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const t = e.touches[0];
+          const maxR = 36;
+          const dx = Math.max(-maxR, Math.min(maxR, t.clientX - cx));
+          const dy = Math.max(-maxR, Math.min(maxR, t.clientY - cy));
+          joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+          this.joyVec.x = dx / maxR;
+          this.joyVec.z = dy / maxR;
+        }, { passive: false });
+
+        joyZone.addEventListener('touchend', () => {
+          joyKnob.style.transform = 'translate(0px, 0px)';
+          this.joyVec = { x: 0, z: 0 };
+        });
+      },
+
+      handleRaycasterClick(e, container) {
+        const rect = container.getBoundingClientRect();
+        const mouse = new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(mouse, this.camera);
+        const hits = raycaster.intersectObjects(this.clickableMeshes);
+        if (hits.length > 0) {
+          const hitData = hits[0].object.userData;
+          if (hitData && hitData.poiId) {
+            showToast(`🎯 Destino selecionado no 3D: ${hitData.label}`);
+            calculateAndRenderRoute(hitData.poiId);
+          }
+        }
+      },
+
+      updateLabelsAndRadar() {
+        // Atualiza placas flutuantes sobre os prédios
+        const layer = document.getElementById('labels-3d-layer');
+        const w = layer.clientWidth;
+        const h = layer.clientHeight;
+        if (!w || !h) return;
+
+        let html = '';
+        this.landmarks.forEach((lm) => {
+          const v = new THREE.Vector3(lm.x, lm.y, lm.z);
+          v.project(this.camera);
+          if (v.z < 1) {
+            const sx = (v.x * 0.5 + 0.5) * w;
+            const sy = (-v.y * 0.5 + 0.5) * h;
+            if (sx > 20 && sx < w - 20 && sy > 135 && sy < h - 95) {
+              html += `<div style="transform:translate(-50%,-50%) translate(${sx}px,${sy}px)" class="absolute bg-white/90 backdrop-blur-sm text-stone-800 text-[10px] font-extrabold px-2.5 py-1 rounded-full shadow border border-stone-200 whitespace-nowrap">${lm.label}</div>`;
+            }
+          }
+        });
+        layer.innerHTML = html;
+
+        // Atualiza Minimapa Radar 3D
+        const cvs = document.getElementById('minimap-3d');
+        const ctx = cvs.getContext('2d');
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        ctx.fillStyle = '#DFEAD8';
+        ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+        // Pontos de referência no radar
+        ctx.fillStyle = '#8C3B2B';
+        ctx.fillRect(88, 36, 12, 18); // Palmeiras
+        ctx.fillRect(78, 12, 16, 10); // Araucárias
+        ctx.fillStyle = '#0EA5E9';
+        ctx.fillRect(58, 56, 16, 10); // Piscina
+
+        // Posição do avatar no radar
+        const rx = ((this.avatarPos.x + 50) / 100) * cvs.width;
+        const rz = ((this.avatarPos.z + 36) / 72) * cvs.height;
+        ctx.fillStyle = '#0284C7';
+        ctx.beginPath();
+        ctx.arc(rx, rz, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      },
+
+      animate() {
+        requestAnimationFrame(() => this.animate());
+        if (!state.is3DMode) return;
+
+        // Movimentação livre por teclado ou joystick
+        const speed = 0.28;
+        let moveForward = 0;
+        let moveRight = 0;
+
+        if (this.keys['KeyW'] || this.keys['ArrowUp']) moveForward += 1;
+        if (this.keys['KeyS'] || this.keys['ArrowDown']) moveForward -= 1;
+        if (this.keys['KeyD'] || this.keys['ArrowRight']) moveRight += 1;
+        if (this.keys['KeyA'] || this.keys['ArrowLeft']) moveRight -= 1;
+
+        moveForward -= this.joyVec.z;
+        moveRight += this.joyVec.x;
+
+        if (Math.abs(moveForward) > 0.02 || Math.abs(moveRight) > 0.02) {
+          const sin = Math.sin(this.yaw);
+          const cos = Math.cos(this.yaw);
+          this.avatarPos.x += (-sin * moveForward + cos * moveRight) * speed;
+          this.avatarPos.z += (-cos * moveForward - sin * moveRight) * speed;
+
+          // Limites do terreno do resort
+          this.avatarPos.x = Math.max(-46, Math.min(46, this.avatarPos.x));
+          this.avatarPos.z = Math.max(-32, Math.min(32, this.avatarPos.z));
+
+          this.avatar.position.set(this.avatarPos.x, 0, this.avatarPos.z);
+          this.avatar.rotation.y = this.yaw;
+        }
+
+        // Posiciona câmera em 1ª ou 3ª pessoa
+        if (this.firstPerson) {
+          this.avatar.visible = false;
+          this.camera.position.set(this.avatarPos.x, 1.75, this.avatarPos.z);
+          this.camera.lookAt(
+            this.avatarPos.x - Math.sin(this.yaw) * 10,
+            1.65 - (this.pitch - 0.35) * 4,
+            this.avatarPos.z - Math.cos(this.yaw) * 10
+          );
+        } else {
+          this.avatar.visible = true;
+          const camDist = 9.5;
+          const camH = 5.2 + this.pitch * 5;
+          this.camera.position.set(
+            this.avatarPos.x + Math.sin(this.yaw) * camDist,
+            camH,
+            this.avatarPos.z + Math.cos(this.yaw) * camDist
+          );
+          this.camera.lookAt(this.avatarPos.x, 1.4, this.avatarPos.z);
+        }
+
+        // Pulsa setas 3D da rota
+        const pulse = 1 + Math.sin(performance.now() * 0.006) * 0.18;
+        this.routeArrows.forEach((a) => a.scale.set(pulse, pulse, pulse));
+
+        this.renderer.render(this.scene, this.camera);
+        this.updateLabelsAndRadar();
+      }
+    };
+
+    /* ===========================================================
+       15. INICIALIZAÇÃO AO CARREGAR A PÁGINA
+       =========================================================== */
+    window.addEventListener('DOMContentLoaded', () => {
+      initMapGestures();
+      initSearch();
+      initFromURL();
+    });
+  </script>
+</body>
+</html>
